@@ -1,0 +1,5 @@
+# Normalize line endings: LF in the repo (so gradlew runs on the Linux VPS),
+# CRLF only for Windows batch files, jars treated as binary.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary

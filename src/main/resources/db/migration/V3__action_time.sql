@@ -1,0 +1,11 @@
+-- A reminder can now carry an explicit time of day.
+--
+--   timed = 0 (default): no time was given. The reminder fires at 09:00 local
+--     and is delivered batched in the morning digest - the original behaviour.
+--   timed = 1: a specific time was given. The reminder is delivered on its own,
+--     at that time, by the timed-dispatch job - not folded into the digest.
+--
+-- ADD COLUMN with a NOT NULL DEFAULT and a CHECK is allowed here (verified on
+-- 3.53.4): existing rows take the default 0, i.e. every reminder created before
+-- this migration stays a 09:00 digest reminder.
+ALTER TABLE actions ADD COLUMN timed INTEGER NOT NULL DEFAULT 0 CHECK (timed IN (0, 1));
