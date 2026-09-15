@@ -56,3 +56,5 @@ env
 .secrets/
 *service-account*.json
 *-key.json
+# deploy.sh reads the server address (DEPLOY_SERVER=user@host) from here
+deploy.env
