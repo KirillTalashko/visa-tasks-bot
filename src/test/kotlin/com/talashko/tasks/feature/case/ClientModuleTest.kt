@@ -110,14 +110,32 @@ class ClientModuleTest {
         assertContains(done.text, "Клиент заведён")
         assertContains(done.text, "CL-0001")
 
+        // Every field pinned with a distinct value, so a transposition in the
+        // draft mapping (e.g. phone<->email) fails here instead of shipping.
         val c = clients.listAll().single()
         assertEquals("Анна Иванова", c.fullName)
         assertEquals("@anna", c.telegram)
         assertEquals("123456789", c.telegramId)
+        assertEquals("+7 900", c.phone)
+        assertEquals("anna@mail.ru", c.email)
         assertEquals("РФ", c.citizenship)
+        assertEquals("Россия", c.residence)
+        assertEquals("15.04.1990", c.birthDate)
+        assertEquals("07.09.2026", c.firstContactDate)
+        assertEquals("Рекомендация", c.source)
+        assertEquals("Мария Петрова", c.referredBy)
         assertEquals("FAM-001", c.familyId)
         assertEquals("", c.lastContactDate, "«-» skips the field")
-        assertEquals("", c.comment)
+        assertEquals("", c.comment, "«-» skips the field")
+    }
+
+    @Test
+    fun `the pick-list caps at ten matches and notes the rest`(): Unit = runBlocking {
+        repeat(11) { clients.create(ClientDraft(fullName = "Клиент Петров$it")) }
+
+        val list = router.onCommand(chat, "client", listOf("Петров"))
+        assertEquals(10, list.keyboard.size, "the pick-list is capped at ten")
+        assertContains(list.text, "первые 10 из 11")
     }
 
     @Test
