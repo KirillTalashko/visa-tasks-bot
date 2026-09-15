@@ -8,6 +8,7 @@ import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.CaseCard
 import com.talashko.tasks.feature.case.model.CaseDraft
 import com.talashko.tasks.feature.case.model.CaseId
+import com.talashko.tasks.feature.case.model.ClientId
 import com.talashko.tasks.feature.case.model.Document
 import com.talashko.tasks.feature.case.model.DocumentDraft
 import com.talashko.tasks.feature.case.port.CaseRepository
@@ -57,15 +58,21 @@ class SqliteCaseRepository(
             val now = clock.now().toStoredPrecision()
             val id = conn.insertReturningId(
                 """
-                INSERT INTO cases(client_name, client_name_lc, country, trip_dates,
-                                  paid, stage, submission_date, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO cases(client_id, code, client_name, client_name_lc, country, visa_type,
+                                  trip_dates, cost, paid_amount, paid, stage, submission_date,
+                                  created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
+                draft.clientId?.value,
+                draft.code,
                 clientName,
                 // Folded in Kotlin, because SQLite's lower() only handles ASCII.
                 clientName.lowercase(),
                 country,
+                draft.visaType,
                 draft.tripDates,
+                draft.cost,
+                draft.paidAmount,
                 draft.paid,
                 draft.stage,
                 draft.submissionDate,
@@ -84,9 +91,14 @@ class SqliteCaseRepository(
             // documents but no reminder is a case that silently goes nowhere.
             Case(
                 id = CaseId(id),
+                clientId = draft.clientId,
+                code = draft.code,
                 clientName = clientName,
                 country = country,
+                visaType = draft.visaType,
                 tripDates = draft.tripDates,
+                cost = draft.cost,
+                paidAmount = draft.paidAmount,
                 paid = draft.paid,
                 stage = draft.stage,
                 submissionDate = draft.submissionDate,
@@ -144,6 +156,13 @@ class SqliteCaseRepository(
     override suspend fun listAll(): List<Case> = db.read { conn ->
         conn.select(
             "SELECT $CASE_COLUMNS FROM cases ORDER BY created_at, id",
+        ) { it.toCase() }
+    }
+
+    override suspend fun casesOfClient(clientId: ClientId): List<Case> = db.read { conn ->
+        conn.select(
+            "SELECT $CASE_COLUMNS FROM cases WHERE client_id = ? ORDER BY created_at, id",
+            clientId.value,
         ) { it.toCase() }
     }
 
@@ -404,8 +423,8 @@ class SqliteCaseRepository(
         // Columns are listed explicitly rather than SELECT *: a future ALTER
         // TABLE then cannot quietly change what these mappers receive.
         const val CASE_COLUMNS =
-            "id, client_name, country, trip_dates, paid, stage, submission_date, " +
-                "status, outcome, created_at, updated_at"
+            "id, client_id, code, client_name, country, visa_type, trip_dates, cost, paid_amount, " +
+                "paid, stage, submission_date, status, outcome, created_at, updated_at"
 
         const val ACTION_COLUMNS =
             "id, case_id, text, remind_at, timed, status, notified_at, completed_at, created_at"
@@ -417,19 +436,30 @@ class SqliteCaseRepository(
                 "a.completed_at AS a_completed_at, a.created_at AS a_created_at, " +
                 "c.client_name AS c_client_name, c.country AS c_country"
 
-        fun ResultSet.toCase() = Case(
-            id = CaseId(getLong("id")),
-            clientName = getString("client_name"),
-            country = getString("country"),
-            tripDates = getString("trip_dates"),
-            paid = getBoolean0or1("paid"),
-            stage = getString("stage"),
-            submissionDate = getString("submission_date"),
-            status = Case.Status.valueOf(getString("status")),
-            outcome = getString("outcome")?.let { Case.Outcome.valueOf(it) },
-            createdAt = getInstant("created_at"),
-            updatedAt = getInstant("updated_at"),
-        )
+        fun ResultSet.toCase(): Case {
+            // Read client_id first and check wasNull() immediately - it reflects
+            // the LAST column read, so any other get() in between would break it.
+            val cid = getLong("client_id")
+            val clientId = if (wasNull()) null else ClientId(cid)
+            return Case(
+                id = CaseId(getLong("id")),
+                clientId = clientId,
+                code = getString("code"),
+                clientName = getString("client_name"),
+                country = getString("country"),
+                visaType = getString("visa_type"),
+                tripDates = getString("trip_dates"),
+                cost = getInt("cost"),
+                paidAmount = getInt("paid_amount"),
+                paid = getBoolean0or1("paid"),
+                stage = getString("stage"),
+                submissionDate = getString("submission_date"),
+                status = Case.Status.valueOf(getString("status")),
+                outcome = getString("outcome")?.let { Case.Outcome.valueOf(it) },
+                createdAt = getInstant("created_at"),
+                updatedAt = getInstant("updated_at"),
+            )
+        }
 
         fun ResultSet.toAction() = Action(
             id = ActionId(getLong("id")),
