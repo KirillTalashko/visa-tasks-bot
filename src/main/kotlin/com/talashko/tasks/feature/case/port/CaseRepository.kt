@@ -8,6 +8,7 @@ import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.CaseCard
 import com.talashko.tasks.feature.case.model.CaseDraft
 import com.talashko.tasks.feature.case.model.CaseId
+import com.talashko.tasks.feature.case.model.ClientId
 import com.talashko.tasks.feature.case.model.Document
 import com.talashko.tasks.feature.case.model.DocumentDraft
 import kotlin.time.Duration
@@ -60,6 +61,9 @@ interface CaseRepository {
 
     /** Every case, active and closed, oldest first - the full backup export reads this. */
     suspend fun listAll(): List<Case>
+
+    /** A client's cases, oldest first - the client card's visa history. */
+    suspend fun casesOfClient(clientId: ClientId): List<Case>
 
     /** Returns false only if no such case exists; writing the same value again counts as a write. */
     suspend fun setPaid(id: CaseId, paid: Boolean): Boolean

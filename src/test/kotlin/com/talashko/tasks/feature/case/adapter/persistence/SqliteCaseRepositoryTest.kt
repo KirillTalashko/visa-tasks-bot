@@ -9,6 +9,8 @@ import com.talashko.tasks.feature.case.model.Action
 import com.talashko.tasks.feature.case.model.ActionDraft
 import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.CaseDraft
+import com.talashko.tasks.feature.case.model.ClientDraft
+import com.talashko.tasks.feature.case.model.ClientId
 import com.talashko.tasks.feature.case.model.DocumentDraft
 import com.talashko.tasks.platform.db.select
 import com.talashko.tasks.platform.db.update
@@ -31,9 +33,44 @@ class SqliteCaseRepositoryTest {
     private val fixture = TestDatabase()
     private val clock = MutableClock(TEST_NOW)
     private val repository = SqliteCaseRepository(fixture.database, clock)
+    private val clients = SqliteClientRepository(fixture.database, clock)
 
     @AfterTest
     fun tearDown() = fixture.close()
+
+    @Test
+    fun `a case round-trips its client link and money fields`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Анна Иванова"))
+        val case = repository.create(
+            draft(name = "Анна Иванова", country = "UK").copy(
+                clientId = client.id,
+                code = "UK-0264",
+                visaType = "Visitor",
+                cost = 40000,
+                paidAmount = 40000,
+            ),
+        )
+        assertEquals(client.id, case.clientId)
+        assertEquals("UK-0264", case.code)
+        assertEquals("Visitor", case.visaType)
+        assertEquals(40000, case.cost)
+        assertEquals(40000, case.paidAmount)
+        assertEquals(case, repository.findById(case.id), "what create returns must equal what findById reads")
+    }
+
+    @Test
+    fun `casesOfClient returns only that client's cases, oldest first`(): Unit = runBlocking {
+        val a = clients.create(ClientDraft(fullName = "Анна"))
+        val b = clients.create(ClientDraft(fullName = "Борис"))
+        repository.create(draft(name = "Анна", country = "UK").copy(clientId = a.id, code = "UK-1"))
+        repository.create(draft(name = "Анна", country = "FR").copy(clientId = a.id, code = "FR-2"))
+        repository.create(draft(name = "Борис", country = "US").copy(clientId = b.id, code = "US-3"))
+        // A legacy client-less case belongs to no one.
+        repository.create(draft(name = "Ничей", country = "DE"))
+
+        assertEquals(listOf("UK-1", "FR-2"), repository.casesOfClient(a.id).map { it.code })
+        assertEquals(listOf("US-3"), repository.casesOfClient(b.id).map { it.code })
+    }
 
     private fun draft(
         name: String = "Кирилл Талашко",
