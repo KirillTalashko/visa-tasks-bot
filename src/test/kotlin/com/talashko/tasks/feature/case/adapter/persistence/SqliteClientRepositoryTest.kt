@@ -35,6 +35,11 @@ class SqliteClientRepositoryTest {
         assertEquals("@anna", c.telegram)
         assertEquals("FAM-001", c.familyId)
         assertEquals(c, clients.findById(c.id), "what create returns must equal what findById reads")
+
+        // The code advances with the id - the uniqueness the schema relies on
+        // (clients.code has no UNIQUE constraint; it is unique by construction).
+        val second = clients.create(ClientDraft(fullName = "Борис Петров"))
+        assertEquals("CL-0002", second.code)
     }
 
     @Test

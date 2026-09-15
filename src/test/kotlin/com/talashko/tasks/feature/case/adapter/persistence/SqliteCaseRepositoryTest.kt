@@ -46,16 +46,21 @@ class SqliteCaseRepositoryTest {
                 clientId = client.id,
                 code = "UK-0264",
                 visaType = "Visitor",
+                // Distinct on purpose: equal values could not catch a cost/paid
+                // transposition on the write or the read path.
                 cost = 40000,
-                paidAmount = 40000,
+                paidAmount = 15000,
             ),
         )
-        assertEquals(client.id, case.clientId)
-        assertEquals("UK-0264", case.code)
-        assertEquals("Visitor", case.visaType)
-        assertEquals(40000, case.cost)
-        assertEquals(40000, case.paidAmount)
-        assertEquals(case, repository.findById(case.id), "what create returns must equal what findById reads")
+        // Read from the DB (not the in-memory object create() returned), so a
+        // wrong column write/read is caught here.
+        val read = repository.findById(case.id)!!
+        assertEquals(client.id, read.clientId)
+        assertEquals("UK-0264", read.code)
+        assertEquals("Visitor", read.visaType)
+        assertEquals(40000, read.cost)
+        assertEquals(15000, read.paidAmount)
+        assertEquals(case, read, "what create returns must equal what findById reads")
     }
 
     @Test
