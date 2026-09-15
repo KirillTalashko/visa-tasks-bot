@@ -68,7 +68,8 @@ class ClientViewTest {
         assertContains(card, "Всего кейсов: 3")
         assertContains(card, "выручка: 95 000 ₽") // 40000 + 20000 + 35000
         assertContains(card, "последняя страна: USA") // latest by created_at
-        assertContains(card, "Последнее обращение:") // falls back to the latest case date
+        // Fallback last-contact = the latest case's date (USA, created TEST_NOW + 2 days).
+        assertContains(card, "Последнее обращение: 17 сентября 2026")
     }
 
     @Test
@@ -84,12 +85,32 @@ class ClientViewTest {
     }
 
     @Test
-    fun `a client with no cases shows an empty history and no aggregates`(): Unit = runBlocking {
+    fun `a client with no cases shows an empty history and hides blank fields`(): Unit = runBlocking {
         val client = clients.create(ClientDraft(fullName = "Новый Клиент"))
 
         val card = view.card(client, cases.casesOfClient(client.id))
         assertContains(card, "📇 Новый Клиент (CL-0001)")
         assertContains(card, "Кейсов пока нет")
         assertFalse(card.contains("Всего кейсов"), "no aggregates without cases")
+        // The renderer's core promise: blank optional fields show no label at all.
+        assertFalse(card.contains("Телефон:"))
+        assertFalse(card.contains("Email:"))
+        assertFalse(card.contains("Telegram:"))
+        assertFalse(card.contains("Family ID:"))
+    }
+
+    @Test
+    fun `history renders blank-code, zero-cost and refused states`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Игорь Тестов"))
+        // Blank code -> "#<id>"; zero cost -> no money chip; blank stage -> "в работе".
+        val free = addCase(client.id, code = "", country = "UK", visa = "Visitor", cost = 0)
+        val refused = addCase(client.id, code = "FR-9", country = "France", visa = "Schengen", cost = 5000)
+        cases.close(refused.id, Case.Outcome.REFUSED)
+
+        val card = view.card(client, cases.casesOfClient(client.id))
+        assertContains(card, "#${free.id.value} · UK · Visitor · в работе")
+        val freeLine = card.lines().single { it.contains("#${free.id.value}") }
+        assertFalse(freeLine.contains("₽"), "a zero-cost case shows no money chip")
+        assertContains(card, "FR-9 · France · Schengen · закрыт: отказ · 5 000 ₽")
     }
 }
