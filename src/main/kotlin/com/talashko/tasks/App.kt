@@ -1,7 +1,11 @@
 package com.talashko.tasks
 
 import com.talashko.tasks.feature.case.CaseModule
+import com.talashko.tasks.feature.case.ClientModule
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteCaseRepository
+import com.talashko.tasks.feature.case.adapter.persistence.SqliteClientRepository
+import com.talashko.tasks.feature.case.adapter.telegram.ClientView
+import com.talashko.tasks.feature.case.port.ClientRepository
 import com.talashko.tasks.feature.case.adapter.sheets.GoogleSheets
 import com.talashko.tasks.feature.case.adapter.telegram.CaseCallbacks
 import com.talashko.tasks.feature.case.adapter.telegram.CaseCommands
@@ -107,7 +111,11 @@ fun main() {
         exporter = exporter,
     )
 
-    val modules: List<FeatureModule> = listOf(caseModule)
+    // --- feature: client (person) ----------------------------------------
+    val clientRepo: ClientRepository = SqliteClientRepository(database, clock)
+    val clientModule = ClientModule(clientRepo, cases, ClientView(dates))
+
+    val modules: List<FeatureModule> = listOf(caseModule, clientModule)
 
     // --- platform --------------------------------------------------------
     val conversations = SqliteConversationStore(database)
