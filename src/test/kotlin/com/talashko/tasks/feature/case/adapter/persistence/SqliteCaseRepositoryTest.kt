@@ -77,6 +77,19 @@ class SqliteCaseRepositoryTest {
         assertEquals(listOf("US-3"), repository.casesOfClient(b.id).map { it.code })
     }
 
+    @Test
+    fun `a client-linked case with no explicit code gets a generated country code`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Анна"))
+        // Country entered as a lowercase code; it is upper-cased and the id zero-padded.
+        val case = repository.create(draft(name = "Анна", country = "uk").copy(clientId = client.id))
+        assertEquals("UK-${"%04d".format(case.id.value)}", case.code)
+        assertEquals(case.code, repository.findById(case.id)!!.code)
+
+        // A legacy client-less case gets no code.
+        val orphan = repository.create(draft(name = "Ничей", country = "DE"))
+        assertEquals("", orphan.code)
+    }
+
     private fun draft(
         name: String = "Кирилл Талашко",
         country: String = "США",

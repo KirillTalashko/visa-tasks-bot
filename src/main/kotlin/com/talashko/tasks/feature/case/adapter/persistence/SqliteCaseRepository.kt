@@ -80,6 +80,17 @@ class SqliteCaseRepository(
                 now,
             )
 
+            // A case attached to a client gets a human-readable code "<COUNTRY>-NNNN"
+            // (the country entered as a short code, e.g. UK-0264), derived from the
+            // id so it is unique by construction. An explicit draft.code (tests /
+            // imports) wins; a client-less legacy case gets none.
+            val code = draft.code.ifBlank {
+                if (draft.clientId != null) "${country.uppercase()}-${"%04d".format(id)}" else ""
+            }
+            if (code != draft.code) {
+                conn.update("UPDATE cases SET code = ? WHERE id = ?", code, id)
+            }
+
             for (document in draft.documents) {
                 conn.putDocumentRow(CaseId(id), document)
             }
@@ -92,7 +103,7 @@ class SqliteCaseRepository(
             Case(
                 id = CaseId(id),
                 clientId = draft.clientId,
-                code = draft.code,
+                code = code,
                 clientName = clientName,
                 country = country,
                 visaType = draft.visaType,

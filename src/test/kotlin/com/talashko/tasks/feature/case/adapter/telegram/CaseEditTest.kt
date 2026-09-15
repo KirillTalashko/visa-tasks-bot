@@ -6,6 +6,7 @@ import com.talashko.tasks.TEST_NOW
 import com.talashko.tasks.TestDatabase
 import com.talashko.tasks.feature.case.CaseModule
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteCaseRepository
+import com.talashko.tasks.feature.case.adapter.persistence.SqliteClientRepository
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteDigestLog
 import com.talashko.tasks.feature.case.model.ActionDraft
 import com.talashko.tasks.feature.case.model.CaseDraft
@@ -35,13 +36,14 @@ class CaseEditTest {
     private val zone = TimeZone.of("America/Sao_Paulo")
     private val dates = RussianDate(clock, zone)
     private val cases: CaseRepository = SqliteCaseRepository(fixture.database, clock)
+    private val clients = SqliteClientRepository(fixture.database, clock)
     private val view = CaseView(dates)
     private val store = SqliteConversationStore(fixture.database)
     private val router = ConversationRouter(
         listOf(
             CaseModule(
                 intake = IntakeFlow(cases, dates),
-                checkpoint = CheckpointFlow(cases, dates, clock),
+                checkpoint = CheckpointFlow(cases, clients, dates, clock),
                 callbacks = CaseCallbacks(cases, dates, view),
                 commands = CaseCommands(cases, dates, view, clock),
                 edit = CaseEdit(cases, view),

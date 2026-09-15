@@ -5,7 +5,9 @@ import com.talashko.tasks.feature.case.model.ActionDraft
 import com.talashko.tasks.feature.case.model.ActionId
 import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.CaseId
+import com.talashko.tasks.feature.case.model.ClientId
 import com.talashko.tasks.feature.case.port.CaseRepository
+import com.talashko.tasks.feature.case.port.ClientRepository
 import com.talashko.tasks.platform.conversation.AnswerButton
 import com.talashko.tasks.platform.conversation.Answers
 import com.talashko.tasks.platform.conversation.ConversationFlow
@@ -35,6 +37,7 @@ import kotlin.time.Instant
  */
 class CheckpointFlow(
     private val cases: CaseRepository,
+    private val clients: ClientRepository,
     private val dates: RussianDate,
     private val clock: Clock,
 ) {
@@ -80,6 +83,9 @@ class CheckpointFlow(
                 "client" to "${case.clientName} (${case.country})",
                 "action_id" to actionId.value.toString(),
                 "case_id" to action.caseId.value.toString(),
+                // Empty for a legacy client-less case: only a linked client's
+                // last-contact date is refreshed on close (feature-case.md).
+                "case_client_id" to (case.clientId?.value?.toString() ?: ""),
                 "paid" to case.paid.toString(),
                 "docs_pending" to pendingDocs,
             ),
@@ -190,6 +196,13 @@ class CheckpointFlow(
             if (!closed) {
                 "Кейс уже был закрыт."
             } else {
+                // A closed case is the client's most recent contact - stamp it so
+                // the recency analytics have a date. Only this dialog's close does
+                // it (hung off `closed`), and only for a client-linked case.
+                a["case_client_id"].orEmpty().toLongOrNull()?.let {
+                    clients.setLastContactDate(ClientId(it), dates.todayNumeric())
+                }
+
                 val verdict = if (outcome == Case.Outcome.APPROVED) "виза дали ✅" else "отказ ❌"
 
                 // "Оплата потом": keep a payment reminder alive past close, exactly

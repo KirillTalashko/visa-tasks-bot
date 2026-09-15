@@ -70,6 +70,13 @@ class RussianDate(
     fun startOfDay(daysFromToday: Int): Instant =
         today().plusDaysSafe(daysFromToday).atTime(0, 0).toInstant(zone)
 
+    /**
+     * "15.09.2026" - today in the display zone. Written to a client's
+     * last_contact_date when a case closes: a fixed numeric shape the recency
+     * analytics can parse, unlike the free-text intake dates.
+     */
+    fun todayNumeric(): String = today().let { "%02d.%02d.%04d".format(it.day, it.month.number, it.year) }
+
     /** "20 сентября 2026". */
     fun format(date: LocalDate): String = "${date.day} ${GENITIVE[date.month.number - 1]} ${date.year}"
 

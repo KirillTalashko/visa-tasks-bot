@@ -2,6 +2,8 @@ package com.talashko.tasks.feature.case.adapter.telegram
 
 import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.Client
+import com.talashko.tasks.shared.Button
+import com.talashko.tasks.shared.OutgoingMessage
 
 /**
  * Renders a client card: the person's data, then the history of their cases, then
@@ -13,7 +15,15 @@ import com.talashko.tasks.feature.case.model.Client
  */
 class ClientView(private val dates: RussianDate) {
 
-    fun card(client: Client, cases: List<Case>): String = buildString {
+    /** The card with its [➕ Новый кейс] button - what /client shows. */
+    fun card(client: Client, cases: List<Case>): OutgoingMessage =
+        OutgoingMessage(
+            cardText(client, cases),
+            keyboard = listOf(listOf(Button("➕ Новый кейс", "case:new:${client.id.value}"))),
+        )
+
+    /** Just the text of the card - used where a button cannot go (an intake confirmation). */
+    fun cardText(client: Client, cases: List<Case>): String = buildString {
         appendLine("📇 ${client.fullName} (${client.code})")
 
         val tg = buildList {

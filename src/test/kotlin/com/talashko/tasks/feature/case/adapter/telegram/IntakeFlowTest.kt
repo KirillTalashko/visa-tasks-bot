@@ -9,6 +9,7 @@ import com.talashko.tasks.feature.case.adapter.persistence.SqliteDigestLog
 import com.talashko.tasks.feature.case.usecase.MorningDigest
 import com.talashko.tasks.feature.case.usecase.TimedReminderDispatch
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteCaseRepository
+import com.talashko.tasks.feature.case.adapter.persistence.SqliteClientRepository
 import com.talashko.tasks.feature.case.port.CaseRepository
 import com.talashko.tasks.platform.conversation.ConversationKey
 import com.talashko.tasks.platform.conversation.ConversationRouter
@@ -34,6 +35,7 @@ class IntakeFlowTest {
     private val zone = TimeZone.of("America/Sao_Paulo")
 
     private val cases: CaseRepository = SqliteCaseRepository(fixture.database, clock)
+    private val clients = SqliteClientRepository(fixture.database, clock)
     private val store = SqliteConversationStore(fixture.database)
     private val dates = RussianDate(clock, zone)
     private val view = CaseView(dates)
@@ -42,7 +44,7 @@ class IntakeFlowTest {
         listOf(
             CaseModule(
                 intake = IntakeFlow(cases, dates),
-                checkpoint = CheckpointFlow(cases, dates, clock),
+                checkpoint = CheckpointFlow(cases, clients, dates, clock),
                 callbacks = CaseCallbacks(cases, dates, view),
                 commands = CaseCommands(cases, dates, view, clock),
                 edit = CaseEdit(cases, view),
