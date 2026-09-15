@@ -11,6 +11,7 @@ import com.talashko.tasks.feature.case.adapter.telegram.CaseCallbacks
 import com.talashko.tasks.feature.case.adapter.telegram.CaseCommands
 import com.talashko.tasks.feature.case.adapter.telegram.CaseDocs
 import com.talashko.tasks.feature.case.adapter.telegram.CaseEdit
+import com.talashko.tasks.feature.case.adapter.telegram.CaseUnderClientFlow
 import com.talashko.tasks.feature.case.adapter.telegram.CaseView
 import com.talashko.tasks.feature.case.adapter.telegram.CheckpointFlow
 import com.talashko.tasks.feature.case.adapter.telegram.IntakeFlow
@@ -78,6 +79,9 @@ fun main() {
 
     // --- feature: case ---------------------------------------------------
     val cases: CaseRepository = SqliteCaseRepository(database, clock)
+    // The client repo is shared by both modules: the checkpoint refreshes a
+    // client's last-contact date on close, so it is built before the case module.
+    val clientRepo: ClientRepository = SqliteClientRepository(database, clock)
     val dates = RussianDate(clock, config.displayZone)
     val view = CaseView(dates)
     val digest = MorningDigest(cases, SqliteDigestLog(database), notifier, clock, config.displayZone)
@@ -101,7 +105,7 @@ fun main() {
 
     val caseModule = CaseModule(
         intake = IntakeFlow(cases, dates),
-        checkpoint = CheckpointFlow(cases, dates, clock),
+        checkpoint = CheckpointFlow(cases, clientRepo, dates, clock),
         callbacks = CaseCallbacks(cases, dates, view),
         commands = CaseCommands(cases, dates, view, clock),
         edit = CaseEdit(cases, view),
@@ -112,8 +116,12 @@ fun main() {
     )
 
     // --- feature: client (person) ----------------------------------------
-    val clientRepo: ClientRepository = SqliteClientRepository(database, clock)
-    val clientModule = ClientModule(clientRepo, cases, ClientView(dates))
+    val clientModule = ClientModule(
+        clientRepo,
+        cases,
+        ClientView(dates),
+        CaseUnderClientFlow(clientRepo, cases, dates),
+    )
 
     val modules: List<FeatureModule> = listOf(caseModule, clientModule)
 

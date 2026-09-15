@@ -1,5 +1,6 @@
 package com.talashko.tasks.feature.case
 
+import com.talashko.tasks.feature.case.adapter.telegram.CaseUnderClientFlow
 import com.talashko.tasks.feature.case.adapter.telegram.ClientView
 import com.talashko.tasks.feature.case.model.Client
 import com.talashko.tasks.feature.case.model.ClientDraft
@@ -33,13 +34,14 @@ class ClientModule(
     private val clients: ClientRepository,
     private val cases: CaseRepository,
     private val view: ClientView,
+    private val caseUnderClient: CaseUnderClientFlow,
 ) : FeatureModule {
 
     override val commands: List<Command> = listOf(
         Command("client", "клиент: /client <фамилия> — карточка, без аргумента — завести") { client(it) },
     )
 
-    override val flows: List<ConversationFlow> = listOf(intakeFlow())
+    override val flows: List<ConversationFlow> = listOf(intakeFlow(), caseUnderClient.flow())
 
     override val callbacks: List<CallbackHandler> = listOf(
         CallbackHandler("client:open") { open(it) },
@@ -81,7 +83,7 @@ class ClientModule(
     }
 
     private suspend fun cardOf(client: Client): OutgoingMessage =
-        OutgoingMessage(view.card(client, cases.casesOfClient(client.id)))
+        view.card(client, cases.casesOfClient(client.id))
 
     // --- intake (ByCallback "client:new") ---------------------------------
 
@@ -129,7 +131,7 @@ class ClientModule(
             ),
         )
         // A brand-new client has no cases yet.
-        return "✅ Клиент заведён: ${client.fullName} (${client.code}).\n\n${view.card(client, emptyList())}"
+        return "✅ Клиент заведён: ${client.fullName} (${client.code}).\n\n${view.cardText(client, emptyList())}"
     }
 
     // --- step builders ----------------------------------------------------

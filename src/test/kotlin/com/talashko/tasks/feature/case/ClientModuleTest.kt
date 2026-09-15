@@ -5,6 +5,7 @@ import com.talashko.tasks.TEST_NOW
 import com.talashko.tasks.TestDatabase
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteCaseRepository
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteClientRepository
+import com.talashko.tasks.feature.case.adapter.telegram.CaseUnderClientFlow
 import com.talashko.tasks.feature.case.adapter.telegram.ClientView
 import com.talashko.tasks.feature.case.adapter.telegram.RussianDate
 import com.talashko.tasks.feature.case.model.ClientDraft
@@ -19,6 +20,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ClientModuleTest {
@@ -28,9 +30,11 @@ class ClientModuleTest {
     private val zone = TimeZone.of("America/Sao_Paulo")
     private val clients: ClientRepository = SqliteClientRepository(fixture.database, clock)
     private val cases: CaseRepository = SqliteCaseRepository(fixture.database, clock)
-    private val view = ClientView(RussianDate(clock, zone))
+    private val dates = RussianDate(clock, zone)
+    private val view = ClientView(dates)
     private val store = SqliteConversationStore(fixture.database)
-    private val modules: List<FeatureModule> = listOf(ClientModule(clients, cases, view))
+    private val modules: List<FeatureModule> =
+        listOf(ClientModule(clients, cases, view, CaseUnderClientFlow(clients, cases, dates)))
     private val router = ConversationRouter(modules, store, clock)
 
     private val chat = 42L
@@ -147,5 +151,105 @@ class ClientModuleTest {
         val reply = router.onText(chat, "нет")
         assertContains(reply.text, "Отменено")
         assertTrue(clients.listAll().isEmpty(), "a declined intake must create no client")
+    }
+
+    // --- case under a client (the [➕ Новый кейс] button) -------------------
+
+    /** The ten text answers of a new-case questionnaire, before the "да" confirm. */
+    private fun caseAnswers(country: String, cost: String, paid: String) = listOf(
+        country,             // country code
+        "Visitor",           // visa_type
+        "декабрь 2026",      // trip_dates
+        cost,                // cost
+        paid,                // paid_amount
+        "не известно",       // submission_date
+        "загранпаспорт",     // docs_received
+        "справка с работы",  // docs_missing
+        "Заполнить анкету",  // next_action
+        "+3",                // remind_at
+    )
+
+    @Test
+    fun `a new case under a client gets a country-code id and links back`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Анна Иванова"))
+
+        val start = router.onCallback(chat, "case:new:${client.id.value}")
+        assertContains(start.text, "Код страны")
+
+        for (answer in caseAnswers(country = "uk", cost = "40000", paid = "15000")) router.onText(chat, answer)
+        val done = router.onText(chat, "да")
+
+        assertContains(done.text, "UK-0001")
+        // 40000 - 15000 outstanding -> a payment chase is added and announced.
+        assertContains(done.text, "Остаток")
+
+        val case = cases.casesOfClient(client.id).single()
+        assertEquals("UK-0001", case.code)
+        assertEquals("UK", case.country) // lowercased input is uppercased for the id
+        assertEquals("Visitor", case.visaType)
+        assertEquals("декабрь 2026", case.tripDates)
+        assertEquals(40000, case.cost)
+        assertEquals(15000, case.paidAmount)
+        assertEquals(client.id, case.clientId)
+        assertEquals("Анна Иванова", case.clientName, "name is denormalized from the client, not asked")
+        assertFalse(case.paid, "an outstanding balance is not paid")
+
+        // Two actions: the first action plus the "уточнить оплату" chase.
+        val texts = cases.card(case.id)!!.actions.map { it.text }.toSet()
+        assertEquals(setOf("Заполнить анкету", "уточнить оплату"), texts)
+    }
+
+    @Test
+    fun `a fully paid new case is marked paid and chases nothing`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Пётр Петров"))
+        router.onCallback(chat, "case:new:${client.id.value}")
+        for (answer in caseAnswers(country = "FR", cost = "30000", paid = "30000")) router.onText(chat, answer)
+        val done = router.onText(chat, "да")
+
+        assertFalse(done.text.contains("Остаток"), "a covered balance announces no remainder")
+
+        val case = cases.casesOfClient(client.id).single()
+        assertTrue(case.paid)
+        assertEquals(listOf("Заполнить анкету"), cases.card(case.id)!!.actions.map { it.text })
+    }
+
+    @Test
+    fun `a new case with a skipped cost is untracked, not silently marked paid`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Без Цены"))
+        router.onCallback(chat, "case:new:${client.id.value}")
+        // cost "-" -> 0 (skipped), paid "-" -> 0: nothing tracked, nothing to chase.
+        for (answer in caseAnswers(country = "DE", cost = "-", paid = "-")) router.onText(chat, answer)
+        val done = router.onText(chat, "да")
+
+        assertFalse(done.text.contains("Остаток"), "no balance to chase when cost is unset")
+
+        val case = cases.casesOfClient(client.id).single()
+        assertEquals(0, case.cost)
+        assertFalse(case.paid, "a skipped cost must not read as fully paid")
+        assertEquals(listOf("Заполнить анкету"), cases.card(case.id)!!.actions.map { it.text })
+    }
+
+    @Test
+    fun `a new case for an unknown client aborts and creates nothing`(): Unit = runBlocking {
+        val reply = router.onCallback(chat, "case:new:999")
+        assertContains(reply.text, "устарела")
+        assertTrue(cases.listAll().isEmpty(), "an orphan case must not be created")
+    }
+
+    @Test
+    fun `the country code must be latin and money must be a number`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Тест Тестов"))
+        router.onCallback(chat, "case:new:${client.id.value}")
+
+        val badCode = router.onText(chat, "Великобритания")
+        assertContains(badCode.text, "латиницей")
+
+        router.onText(chat, "US")          // country ok
+        router.onText(chat, "-")           // visa
+        router.onText(chat, "-")           // trip
+        val badMoney = router.onText(chat, "сорок тысяч") // cost step
+        assertContains(badMoney.text, "сумма числом")
+
+        assertTrue(cases.listAll().isEmpty(), "a case is created only after a valid confirm")
     }
 }

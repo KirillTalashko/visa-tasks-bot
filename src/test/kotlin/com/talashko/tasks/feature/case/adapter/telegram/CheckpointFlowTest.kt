@@ -5,11 +5,13 @@ import com.talashko.tasks.TEST_NOW
 import com.talashko.tasks.TestDatabase
 import com.talashko.tasks.feature.case.CaseModule
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteCaseRepository
+import com.talashko.tasks.feature.case.adapter.persistence.SqliteClientRepository
 import com.talashko.tasks.feature.case.model.Action
 import com.talashko.tasks.feature.case.model.ActionDraft
 import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.CaseDraft
 import com.talashko.tasks.feature.case.model.CaseId
+import com.talashko.tasks.feature.case.model.ClientDraft
 import com.talashko.tasks.feature.case.model.DocumentDraft
 import com.talashko.tasks.feature.case.port.CaseRepository
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteDigestLog
@@ -42,13 +44,14 @@ class CheckpointFlowTest {
     private val zone = TimeZone.of("America/Sao_Paulo")
     private val dates = RussianDate(clock, zone)
     private val cases: CaseRepository = SqliteCaseRepository(fixture.database, clock)
+    private val clients = SqliteClientRepository(fixture.database, clock)
     private val view = CaseView(dates)
     private val store = SqliteConversationStore(fixture.database)
     private val router = ConversationRouter(
         listOf(
             CaseModule(
                 intake = IntakeFlow(cases, dates),
-                checkpoint = CheckpointFlow(cases, dates, clock),
+                checkpoint = CheckpointFlow(cases, clients, dates, clock),
                 callbacks = CaseCallbacks(cases, dates, view),
                 commands = CaseCommands(cases, dates, view, clock),
                 edit = CaseEdit(cases, view),
@@ -140,6 +143,28 @@ class CheckpointFlowTest {
         val review = card.actions.single { it.status == Action.Status.PENDING }
         assertEquals("отзыв / фото визы", review.text)
         assertEquals(Instant.parse("2026-09-18T12:00:00Z"), review.remindAt) // +3 days at 09:00 SP
+    }
+
+    @Test
+    fun `closing a client-linked case stamps the client last-contact date`() = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Мария Клиентова"))
+        val case = cases.create(
+            CaseDraft(
+                clientName = client.fullName,
+                country = "UK",
+                clientId = client.id,
+                paid = true, // paid + no pending docs -> no confirmation step
+                initialActions = listOf(ActionDraft("заполнить лк", TEST_NOW)),
+            ),
+        )
+        val action = cases.card(case.id)!!.actions.single()
+
+        router.onCallback(chat, "act:done:${action.id.value}")
+        router.onCallback(chat, "flow:act:${action.id.value}=__close__")
+        router.onCallback(chat, "flow:act:${action.id.value}=approved")
+
+        // The close is the client's most recent contact - dated today, numeric.
+        assertEquals(dates.todayNumeric(), clients.findById(client.id)!!.lastContactDate)
     }
 
     @Test

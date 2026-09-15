@@ -7,6 +7,7 @@ import com.talashko.tasks.feature.case.adapter.persistence.SqliteCaseRepository
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteClientRepository
 import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.CaseDraft
+import com.talashko.tasks.feature.case.model.CaseId
 import com.talashko.tasks.feature.case.model.ClientDraft
 import com.talashko.tasks.feature.case.model.ClientId
 import kotlinx.coroutines.runBlocking
@@ -14,6 +15,7 @@ import kotlinx.datetime.TimeZone
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.time.Duration.Companion.days
 
@@ -55,7 +57,7 @@ class ClientViewTest {
         val usa = addCase(client.id, "USA-0092", "USA", "B1/B2", 35000)
         cases.close(usa.id, Case.Outcome.APPROVED)
 
-        val card = view.card(client, cases.casesOfClient(client.id))
+        val card = view.cardText(client, cases.casesOfClient(client.id))
 
         assertContains(card, "📇 Анна Иванова (CL-0001)")
         assertContains(card, "Telegram: @anna")
@@ -80,7 +82,7 @@ class ClientViewTest {
         val client = clients.findById(created.id)!!
         addCase(client.id, "DE-1", "Germany", "Schengen", 10000)
 
-        val card = view.card(client, cases.casesOfClient(client.id))
+        val card = view.cardText(client, cases.casesOfClient(client.id))
         assertContains(card, "Последнее обращение: 01.03.2027")
     }
 
@@ -88,7 +90,7 @@ class ClientViewTest {
     fun `a client with no cases shows an empty history and hides blank fields`(): Unit = runBlocking {
         val client = clients.create(ClientDraft(fullName = "Новый Клиент"))
 
-        val card = view.card(client, cases.casesOfClient(client.id))
+        val card = view.cardText(client, cases.casesOfClient(client.id))
         assertContains(card, "📇 Новый Клиент (CL-0001)")
         assertContains(card, "Кейсов пока нет")
         assertFalse(card.contains("Всего кейсов"), "no aggregates without cases")
@@ -100,17 +102,60 @@ class ClientViewTest {
     }
 
     @Test
-    fun `history renders blank-code, zero-cost and refused states`(): Unit = runBlocking {
+    fun `card carries a new-case button addressed to this client`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Анна Иванова"))
+
+        val message = view.card(client, cases.casesOfClient(client.id))
+
+        // The card text is what cardText produces; the button is what turns it into a card.
+        assertContains(message.text, "📇 Анна Иванова (CL-0001)")
+        val button = message.keyboard.single().single()
+        assertEquals("➕ Новый кейс", button.label)
+        assertEquals("case:new:${client.id.value}", button.callbackData)
+    }
+
+    @Test
+    fun `history renders the generated code, zero-cost and refused states`(): Unit = runBlocking {
         val client = clients.create(ClientDraft(fullName = "Игорь Тестов"))
-        // Blank code -> "#<id>"; zero cost -> no money chip; blank stage -> "в работе".
-        val free = addCase(client.id, code = "", country = "UK", visa = "Visitor", cost = 0)
+        // A client-linked case with a blank code gets one generated ("UK-0001");
+        // zero cost -> no money chip; blank stage -> "в работе".
+        addCase(client.id, code = "", country = "UK", visa = "Visitor", cost = 0)
         val refused = addCase(client.id, code = "FR-9", country = "France", visa = "Schengen", cost = 5000)
         cases.close(refused.id, Case.Outcome.REFUSED)
 
-        val card = view.card(client, cases.casesOfClient(client.id))
-        assertContains(card, "#${free.id.value} · UK · Visitor · в работе")
-        val freeLine = card.lines().single { it.contains("#${free.id.value}") }
+        val card = view.cardText(client, cases.casesOfClient(client.id))
+        assertContains(card, "UK-0001 · UK · Visitor · в работе")
+        val freeLine = card.lines().single { it.contains("UK-0001") }
         assertFalse(freeLine.contains("₽"), "a zero-cost case shows no money chip")
         assertContains(card, "FR-9 · France · Schengen · закрыт: отказ · 5 000 ₽")
     }
+
+    @Test
+    fun `a code-less case still renders, falling back to its numeric id`(): Unit = runBlocking {
+        // The renderer never assumes a code is present: fed a bare Case (as a
+        // future non-repo path might build), it shows "#<id>" instead of a gap.
+        val client = clients.create(ClientDraft(fullName = "Игорь Тестов"))
+        val card = view.cardText(client, listOf(bareCase(id = 7, code = "", country = "UK")))
+
+        assertContains(card, "#7 · UK · Visitor · в работе")
+    }
+
+    private fun bareCase(id: Long, code: String, country: String) = Case(
+        id = CaseId(id),
+        clientId = ClientId(1),
+        code = code,
+        clientName = "Игорь Тестов",
+        country = country,
+        visaType = "Visitor",
+        tripDates = "",
+        cost = 0,
+        paidAmount = 0,
+        paid = false,
+        stage = "",
+        submissionDate = "",
+        status = Case.Status.ACTIVE,
+        outcome = null,
+        createdAt = TEST_NOW,
+        updatedAt = TEST_NOW,
+    )
 }
