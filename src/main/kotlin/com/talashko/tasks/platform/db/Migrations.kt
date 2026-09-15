@@ -29,6 +29,7 @@ object Migrations {
         "V1__cases.sql",
         "V2__conversations.sql",
         "V3__action_time.sql",
+        "V4__clients.sql",
     )
 
     private val NAME_FORMAT = Regex("""^V(\d+)__[A-Za-z0-9_]+\.sql$""")
