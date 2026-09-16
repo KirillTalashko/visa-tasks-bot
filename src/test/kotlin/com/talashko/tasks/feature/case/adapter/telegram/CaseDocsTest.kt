@@ -52,6 +52,7 @@ class CaseDocsTest {
                 digest = MorningDigest(cases, SqliteDigestLog(fixture.database), FakeNotifier(), clock, zone),
                 timedDispatch = TimedReminderDispatch(cases, FakeNotifier(), clock),
                 exporter = null,
+                clientExporter = null,
             ),
         ),
         store,
