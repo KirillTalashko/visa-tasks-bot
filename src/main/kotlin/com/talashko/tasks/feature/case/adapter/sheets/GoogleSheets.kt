@@ -14,10 +14,11 @@ import com.google.api.services.sheets.v4.model.GridRange
 import com.google.api.services.sheets.v4.model.RepeatCellRequest
 import com.google.api.services.sheets.v4.model.Request
 import com.google.api.services.sheets.v4.model.SheetProperties
+import com.google.api.services.sheets.v4.model.TextFormat
 import com.google.api.services.sheets.v4.model.ValueRange
 import com.google.auth.http.HttpCredentialsAdapter
 import com.google.auth.oauth2.GoogleCredentials
-import com.talashko.tasks.feature.case.port.RowColor
+import com.talashko.tasks.feature.case.port.RowStyle
 import com.talashko.tasks.feature.case.port.Spreadsheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -53,7 +54,7 @@ class GoogleSheets(
         ).setApplicationName("visa-tasks-bot").build()
     }
 
-    override suspend fun replace(tab: String, rows: List<List<String>>, rowColors: List<RowColor>) {
+    override suspend fun replace(tab: String, rows: List<List<String>>, rowStyles: List<RowStyle>) {
         withContext(Dispatchers.IO) {
             // A fresh spreadsheet's only tab is "Sheet1" (or "Лист1" in a Russian
             // locale), never ours, so the range "<tab>!A1" would fail to parse.
@@ -73,11 +74,11 @@ class GoogleSheets(
                 .setValueInputOption("RAW")
                 .execute()
 
-            // Values clear() does NOT clear cell formatting, so a re-categorized or
-            // removed client would keep its old tint. Reset every data row to white,
-            // then paint the current ones, in one batch.
-            if (rowColors.isNotEmpty()) {
-                colorRows(sheetId, rowColors, columns = rows.firstOrNull()?.size ?: 0)
+            // Values clear() does NOT clear cell formatting, so a re-styled or
+            // removed row would keep its old fill/weight. Reset every data row to
+            // plain, then style the current ones, in one batch.
+            if (rowStyles.isNotEmpty()) {
+                styleRows(sheetId, rowStyles, columns = rows.firstOrNull()?.size ?: 0)
             }
         }
     }
@@ -95,47 +96,51 @@ class GoogleSheets(
     }
 
     /**
-     * Paints each data row its [RowColor]. One reset request whitens every row
-     * below the header (clearing stale tint from a prior export), then one request
-     * per non-white row; later requests win, so the order is reset-then-paint.
+     * Styles each data row per its [RowStyle]. One reset request returns every row
+     * below the header to plain white / non-bold (clearing stale formatting from a
+     * prior export), then one request per styled row; later requests win, so the
+     * order is reset-then-style.
      */
-    private fun colorRows(sheetId: Int, rowColors: List<RowColor>, columns: Int) {
-        val requests = mutableListOf(fillRequest(sheetId, startRow = 1, endRow = null, columns, WHITE))
-        rowColors.forEachIndexed { i, color ->
-            val rgb = rgb(color) ?: return@forEachIndexed
+    private fun styleRows(sheetId: Int, rowStyles: List<RowStyle>, columns: Int) {
+        val requests = mutableListOf(styleRequest(sheetId, startRow = 1, endRow = null, columns, RowStyle.NONE))
+        rowStyles.forEachIndexed { i, style ->
+            if (style == RowStyle.NONE) return@forEachIndexed
             // Data row i lives at grid row i + 1 (the header is grid row 0).
-            requests += fillRequest(sheetId, startRow = i + 1, endRow = i + 2, columns, rgb)
+            requests += styleRequest(sheetId, startRow = i + 1, endRow = i + 2, columns, style)
         }
         service.spreadsheets()
             .batchUpdate(spreadsheetId, BatchUpdateSpreadsheetRequest().setRequests(requests))
             .execute()
     }
 
-    private fun fillRequest(sheetId: Int, startRow: Int, endRow: Int?, columns: Int, color: Color): Request {
+    private fun styleRequest(sheetId: Int, startRow: Int, endRow: Int?, columns: Int, style: RowStyle): Request {
         val range = GridRange()
             .setSheetId(sheetId)
             .setStartRowIndex(startRow)
             .setStartColumnIndex(0)
             .setEndColumnIndex(columns)
         if (endRow != null) range.endRowIndex = endRow
+        val format = CellFormat()
+            .setBackgroundColor(fill(style))
+            .setTextFormat(TextFormat().setBold(style == RowStyle.HEADER))
         return Request().setRepeatCell(
             RepeatCellRequest()
                 .setRange(range)
-                .setCell(CellData().setUserEnteredFormat(CellFormat().setBackgroundColor(color)))
-                .setFields("userEnteredFormat.backgroundColor"),
+                .setCell(CellData().setUserEnteredFormat(format))
+                // Both fields, so a reset clears a prior row's fill AND its bold.
+                .setFields("userEnteredFormat.backgroundColor,userEnteredFormat.textFormat.bold"),
         )
     }
 
     private companion object {
-        val WHITE = color(1.0, 1.0, 1.0)
-
         // Google Sheets' own light "conditional-format" fills, so text stays readable.
-        fun rgb(c: RowColor): Color? = when (c) {
-            RowColor.NONE -> null
-            RowColor.GREEN -> color(0.718, 0.882, 0.804) // #B7E1CD
-            RowColor.YELLOW -> color(1.0, 0.949, 0.800) // #FFF2CC
-            RowColor.ORANGE -> color(0.988, 0.898, 0.804) // #FCE5CD
-            RowColor.RED -> color(0.957, 0.800, 0.800) // #F4CCCC
+        fun fill(style: RowStyle): Color = when (style) {
+            RowStyle.NONE -> color(1.0, 1.0, 1.0) // white
+            RowStyle.GREEN -> color(0.718, 0.882, 0.804) // #B7E1CD
+            RowStyle.YELLOW -> color(1.0, 0.949, 0.800) // #FFF2CC
+            RowStyle.ORANGE -> color(0.988, 0.898, 0.804) // #FCE5CD
+            RowStyle.RED -> color(0.957, 0.800, 0.800) // #F4CCCC
+            RowStyle.HEADER -> color(0.851, 0.882, 0.949) // #D9E1F2 light blue
         }
 
         fun color(r: Double, g: Double, b: Double): Color =

@@ -3,7 +3,7 @@ package com.talashko.tasks
 import com.talashko.tasks.feature.case.model.Action
 import com.talashko.tasks.feature.case.port.CaseRepository
 import com.talashko.tasks.feature.case.port.Notifier
-import com.talashko.tasks.feature.case.port.RowColor
+import com.talashko.tasks.feature.case.port.RowStyle
 import com.talashko.tasks.feature.case.port.Spreadsheet
 import com.talashko.tasks.shared.OutgoingMessage
 import com.talashko.tasks.platform.conversation.ConversationKey
@@ -112,8 +112,8 @@ class FakeSpreadsheet : Spreadsheet {
     /** Last grid written to each tab. */
     val gridByTab = mutableMapOf<String, List<List<String>>>()
 
-    /** Last row colors written to each tab (aligned to that tab's data rows). */
-    val colorsByTab = mutableMapOf<String, List<RowColor>>()
+    /** Last row styles written to each tab (aligned to that tab's data rows). */
+    val stylesByTab = mutableMapOf<String, List<RowStyle>>()
 
     var writes = 0
         private set
@@ -123,11 +123,11 @@ class FakeSpreadsheet : Spreadsheet {
 
     fun rowsOf(tab: String): List<List<String>> = gridByTab[tab] ?: emptyList()
 
-    fun colorsOf(tab: String): List<RowColor> = colorsByTab[tab] ?: emptyList()
+    fun stylesOf(tab: String): List<RowStyle> = stylesByTab[tab] ?: emptyList()
 
-    override suspend fun replace(tab: String, rows: List<List<String>>, rowColors: List<RowColor>) {
+    override suspend fun replace(tab: String, rows: List<List<String>>, rowStyles: List<RowStyle>) {
         gridByTab[tab] = rows
-        colorsByTab[tab] = rowColors
+        stylesByTab[tab] = rowStyles
         writes++
     }
 }

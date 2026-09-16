@@ -23,7 +23,9 @@ import com.talashko.tasks.feature.case.port.Notifier
 import com.talashko.tasks.feature.case.port.Spreadsheet
 import com.talashko.tasks.feature.case.usecase.ExportCases
 import com.talashko.tasks.feature.case.usecase.ExportClients
+import com.talashko.tasks.feature.case.usecase.ExportDashboard
 import com.talashko.tasks.feature.case.usecase.MorningDigest
+import com.talashko.tasks.feature.case.usecase.SheetExport
 import com.talashko.tasks.feature.case.usecase.TimedReminderDispatch
 import com.talashko.tasks.platform.FeatureModule
 import com.talashko.tasks.platform.conversation.ConversationCleanup
@@ -102,8 +104,13 @@ fun main() {
         }
         null
     }
-    val exporter: ExportCases? = sheet?.let { ExportCases(cases, it, config.displayZone) }
-    val clientExporter: ExportClients? = sheet?.let { ExportClients(clientRepo, cases, it, clock, config.displayZone) }
+    val sheetExport: SheetExport? = sheet?.let {
+        SheetExport(
+            ExportCases(cases, it, config.displayZone),
+            ExportClients(clientRepo, cases, it, clock, config.displayZone),
+            ExportDashboard(clientRepo, cases, it, clock, config.displayZone),
+        )
+    }
 
     val caseModule = CaseModule(
         intake = IntakeFlow(cases, dates),
@@ -114,8 +121,7 @@ fun main() {
         docs = CaseDocs(cases, view),
         digest = digest,
         timedDispatch = TimedReminderDispatch(cases, notifier, clock),
-        exporter = exporter,
-        clientExporter = clientExporter,
+        sheetExport = sheetExport,
     )
 
     // --- feature: client (person) ----------------------------------------

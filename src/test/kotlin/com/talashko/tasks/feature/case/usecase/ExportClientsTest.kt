@@ -8,7 +8,7 @@ import com.talashko.tasks.feature.case.adapter.persistence.SqliteCaseRepository
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteClientRepository
 import com.talashko.tasks.feature.case.model.CaseDraft
 import com.talashko.tasks.feature.case.model.ClientDraft
-import com.talashko.tasks.feature.case.port.RowColor
+import com.talashko.tasks.feature.case.port.RowStyle
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
 import kotlin.test.AfterTest
@@ -55,8 +55,8 @@ class ExportClientsTest {
         assertEquals(5, export())
 
         assertEquals(
-            listOf(RowColor.GREEN, RowColor.YELLOW, RowColor.ORANGE, RowColor.RED, RowColor.NONE),
-            sheet.colorsOf(TAB),
+            listOf(RowStyle.GREEN, RowStyle.YELLOW, RowStyle.ORANGE, RowStyle.RED, RowStyle.NONE),
+            sheet.stylesOf(TAB),
         )
 
         val rows = sheet.rowsOf(TAB)
@@ -88,10 +88,10 @@ class ExportClientsTest {
         export()
         assertEquals(
             listOf(
-                RowColor.GREEN, RowColor.YELLOW, RowColor.YELLOW,
-                RowColor.ORANGE, RowColor.ORANGE, RowColor.RED, RowColor.GREEN,
+                RowStyle.GREEN, RowStyle.YELLOW, RowStyle.YELLOW,
+                RowStyle.ORANGE, RowStyle.ORANGE, RowStyle.RED, RowStyle.GREEN,
             ),
-            sheet.colorsOf(TAB),
+            sheet.stylesOf(TAB),
         )
     }
 
@@ -106,7 +106,7 @@ class ExportClientsTest {
         assertEquals("— нет данных", row[2], "free text cannot be categorized")
         assertEquals("не известно", row[3], "the raw value is shown, not the case date")
         assertEquals("", row[4], "no day count")
-        assertEquals(RowColor.NONE, sheet.colorsOf(TAB).single())
+        assertEquals(RowStyle.NONE, sheet.stylesOf(TAB).single())
     }
 
     @Test
@@ -119,7 +119,7 @@ class ExportClientsTest {
         // The case was created at TEST_NOW -> effective contact 2026-09-15, fresh.
         assertEquals("2026-09-15", row[3])
         assertContains(row[2], "🟢")
-        assertEquals(RowColor.GREEN, sheet.colorsOf(TAB).single())
+        assertEquals(RowStyle.GREEN, sheet.stylesOf(TAB).single())
     }
 
     @Test

@@ -14,17 +14,18 @@ interface Spreadsheet {
      * overwrite, not an append: a tab mirrors the database, so a deleted or
      * changed row must not linger. Idempotent by construction.
      *
-     * [rowColors] optionally tints the DATA rows (index i colors the i-th data
-     * row, i.e. the row just after the header); an empty list means no coloring,
-     * and any leftover tint from a previous export is reset. The adapter maps the
-     * semantic [RowColor] to a concrete fill, so this layer never names an RGB.
+     * [rowStyles] optionally styles the DATA rows (index i styles the i-th data
+     * row, i.e. the row just after the header); an empty list means no styling,
+     * and any leftover formatting from a previous export is reset. The adapter
+     * maps the semantic [RowStyle] to a concrete fill/weight, so this layer never
+     * names an RGB.
      */
-    suspend fun replace(tab: String, rows: List<List<String>>, rowColors: List<RowColor> = emptyList())
+    suspend fun replace(tab: String, rows: List<List<String>>, rowStyles: List<RowStyle> = emptyList())
 }
 
 /**
- * A row highlight for the clients recency view (feature-case.md, the /client
- * analytics): how long since the last contact. Semantic, not visual - the
- * spreadsheet adapter owns the actual colors.
+ * How a row should read (feature-case.md, the /client analytics): the recency
+ * tints for the clients tab, plus [HEADER] for a dashboard section title. Semantic,
+ * not visual - the spreadsheet adapter owns the actual colors and weight.
  */
-enum class RowColor { NONE, GREEN, YELLOW, ORANGE, RED }
+enum class RowStyle { NONE, GREEN, YELLOW, ORANGE, RED, HEADER }
