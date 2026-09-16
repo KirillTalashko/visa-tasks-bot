@@ -52,6 +52,7 @@ class IntakeFlowTest {
                 digest = digest,
                 timedDispatch = TimedReminderDispatch(cases, FakeNotifier(), clock),
                 exporter = null,
+                clientExporter = null,
             ),
         ),
         store,

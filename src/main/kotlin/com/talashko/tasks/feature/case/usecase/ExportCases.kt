@@ -33,7 +33,7 @@ class ExportCases(
     /** Returns the number of cases written (the header row is not counted). */
     suspend operator fun invoke(): Int {
         val cards = cases.listAll().mapNotNull { cases.card(it.id) }
-        sheet.replace(listOf(HEADER) + cards.map(::row))
+        sheet.replace(TAB, listOf(HEADER) + cards.map(::row))
         log.info { "exported ${cards.size} case(s) to the sheet" }
         return cards.size
     }
@@ -71,6 +71,8 @@ class ExportCases(
     }
 
     private companion object {
+        const val TAB = "Cases"
+
         val HEADER = listOf(
             "ID", "Клиент", "Страна", "Статус", "Оплата", "Поездка",
             "Подача", "Этап", "Открытые действия", "Документы", "Создан", "Обновлён",

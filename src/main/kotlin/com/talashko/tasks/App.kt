@@ -20,7 +20,9 @@ import com.talashko.tasks.feature.case.adapter.telegram.TelegramNotifier
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteDigestLog
 import com.talashko.tasks.feature.case.port.CaseRepository
 import com.talashko.tasks.feature.case.port.Notifier
+import com.talashko.tasks.feature.case.port.Spreadsheet
 import com.talashko.tasks.feature.case.usecase.ExportCases
+import com.talashko.tasks.feature.case.usecase.ExportClients
 import com.talashko.tasks.feature.case.usecase.MorningDigest
 import com.talashko.tasks.feature.case.usecase.TimedReminderDispatch
 import com.talashko.tasks.platform.FeatureModule
@@ -88,11 +90,9 @@ fun main() {
 
     // Optional Google Sheets backup export. A broken/misconfigured key must not
     // take the bot down, so a failed init just disables the export and logs it.
-    val exporter: ExportCases? = if (config.sheetsEnabled) {
-        runCatching {
-            val sheet = GoogleSheets(config.sheetsCredentialsFile!!, config.sheetId!!)
-            ExportCases(cases, sheet, config.displayZone)
-        }.getOrElse {
+    // One sheet client, two tabs: cases and clients.
+    val sheet: Spreadsheet? = if (config.sheetsEnabled) {
+        runCatching { GoogleSheets(config.sheetsCredentialsFile!!, config.sheetId!!) }.getOrElse {
             log.error(it) { "Google Sheets export is configured but failed to start — export disabled" }
             null
         }
@@ -102,6 +102,8 @@ fun main() {
         }
         null
     }
+    val exporter: ExportCases? = sheet?.let { ExportCases(cases, it, config.displayZone) }
+    val clientExporter: ExportClients? = sheet?.let { ExportClients(clientRepo, cases, it, clock, config.displayZone) }
 
     val caseModule = CaseModule(
         intake = IntakeFlow(cases, dates),
@@ -113,6 +115,7 @@ fun main() {
         digest = digest,
         timedDispatch = TimedReminderDispatch(cases, notifier, clock),
         exporter = exporter,
+        clientExporter = clientExporter,
     )
 
     // --- feature: client (person) ----------------------------------------
