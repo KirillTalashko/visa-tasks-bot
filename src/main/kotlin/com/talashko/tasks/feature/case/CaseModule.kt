@@ -6,9 +6,8 @@ import com.talashko.tasks.feature.case.adapter.telegram.CaseDocs
 import com.talashko.tasks.feature.case.adapter.telegram.CaseEdit
 import com.talashko.tasks.feature.case.adapter.telegram.CheckpointFlow
 import com.talashko.tasks.feature.case.adapter.telegram.IntakeFlow
-import com.talashko.tasks.feature.case.usecase.ExportCases
-import com.talashko.tasks.feature.case.usecase.ExportClients
 import com.talashko.tasks.feature.case.usecase.MorningDigest
+import com.talashko.tasks.feature.case.usecase.SheetExport
 import com.talashko.tasks.feature.case.usecase.TimedReminderDispatch
 import com.talashko.tasks.platform.CallbackHandler
 import com.talashko.tasks.platform.Command
@@ -26,10 +25,9 @@ private val log = KotlinLogging.logger {}
  * the bot is one line in App.kt; the router and scheduler discover everything
  * through here.
  *
- * [exporter]/[clientExporter] are null when the Google Sheets backup is not
- * configured: /export then says so and no periodic export job is scheduled, so
- * the bot runs exactly as before. They are configured together (one sheet, two
- * tabs), so either both are set or both are null.
+ * [sheetExport] is null when the Google Sheets backup is not configured: /export
+ * then says so and no periodic export job is scheduled, so the bot runs exactly as
+ * before. When set, it writes all three tabs (cases, clients, dashboard).
  */
 class CaseModule(
     intake: IntakeFlow,
@@ -40,8 +38,7 @@ class CaseModule(
     docs: CaseDocs,
     private val digest: MorningDigest,
     private val timedDispatch: TimedReminderDispatch,
-    private val exporter: ExportCases?,
-    private val clientExporter: ExportClients?,
+    private val sheetExport: SheetExport?,
 ) : FeatureModule {
 
     override val flows: List<ConversationFlow> = listOf(intake.flow(), checkpoint.flow(), edit.flow(), docs.flow())
@@ -57,32 +54,24 @@ class CaseModule(
         // The reminders that carry an explicit time are delivered individually;
         // a 1-minute tick keeps "напомни в 18:00" close to 18:00.
         add(ScheduledJob("timed-dispatch", interval = 1.minutes) { timedDispatch() })
-        // Periodic backup snapshot to Google Sheets, only when configured: both
-        // tabs (cases, then clients) in one job. clientExporter is set whenever
-        // exporter is, but a safe call keeps the job honest if that ever changes.
-        exporter?.let { export ->
-            add(ScheduledJob("sheets-export", interval = 30.minutes) {
-                export.invoke()
-                clientExporter?.invoke()
-            })
+        // Periodic backup snapshot to Google Sheets, only when configured: all
+        // three tabs (cases, clients, dashboard) in one job.
+        sheetExport?.let { export ->
+            add(ScheduledJob("sheets-export", interval = 30.minutes) { export.invoke() })
         }
     }
 
     private fun exportCommand(): Command {
-        val caseExport = exporter // local vals so they smart-cast inside the handler lambda
-        val clientExport = clientExporter
+        val export = sheetExport // local val so it smart-casts inside the handler lambda
         return Command("export", "выгрузить кейсы и клиентов в Google Sheets") {
-            if (caseExport == null) {
+            if (export == null) {
                 OutgoingMessage("Выгрузка в Google Sheets не настроена (нужны GOOGLE_SHEET_ID и ключ сервис-аккаунта).")
             } else {
-                runCatching {
-                    val cases = caseExport.invoke()
-                    val clients = clientExport?.invoke() ?: 0
-                    OutgoingMessage("Выгрузил в таблицу: кейсов $cases, клиентов $clients.")
-                }.getOrElse {
-                    log.error(it) { "manual /export failed" }
-                    OutgoingMessage("Не удалось выгрузить в таблицу. Проверь доступ сервис-аккаунта; ошибка в логе.")
-                }
+                runCatching { OutgoingMessage("Выгрузил в таблицу: ${export.invoke()}.") }
+                    .getOrElse {
+                        log.error(it) { "manual /export failed" }
+                        OutgoingMessage("Не удалось выгрузить в таблицу. Проверь доступ сервис-аккаунта; ошибка в логе.")
+                    }
             }
         }
     }
