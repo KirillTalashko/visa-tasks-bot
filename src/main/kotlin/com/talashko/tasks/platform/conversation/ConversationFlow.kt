@@ -53,7 +53,12 @@ data class AnswerButton(val label: String, val value: String)
  */
 class Step(
     val key: String,
-    val prompt: (Answers) -> String,
+    /**
+     * The question. `suspend` because a few steps look something up to phrase it -
+     * the /client intake's "Семья?" searches namesakes to suggest a family code.
+     * A plain (non-DB) prompt is just a lambda that never suspends.
+     */
+    val prompt: suspend (Answers) -> String,
     val validate: (String) -> Validation = { Validation.Accept(it.trim()) },
     val keyboard: (Answers) -> List<AnswerButton> = { emptyList() },
     /** Skip this step when the answers so far make it pointless. */

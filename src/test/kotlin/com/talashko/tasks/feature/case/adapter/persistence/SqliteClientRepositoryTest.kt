@@ -43,6 +43,17 @@ class SqliteClientRepositoryTest {
     }
 
     @Test
+    fun `nextFamilyCode is one past the highest existing family number`(): Unit = runBlocking {
+        assertEquals("FAM-0001", clients.nextFamilyCode(), "no families yet -> the first")
+
+        clients.create(ClientDraft(fullName = "Иван", familyId = "FAM-0002"))
+        clients.create(ClientDraft(fullName = "Пётр", familyId = "FAM-0009")) // a gap is fine
+        clients.create(ClientDraft(fullName = "Ноль", familyId = "")) // no family -> ignored
+
+        assertEquals("FAM-0010", clients.nextFamilyCode(), "one past the highest, gaps and all")
+    }
+
+    @Test
     fun `finds a client by its code`(): Unit = runBlocking {
         val c = clients.create(ClientDraft(fullName = "Пётр Петров"))
         assertEquals(c, clients.findByCode("CL-0001"))

@@ -45,7 +45,10 @@ class ExportCases(
             .joinToString("; ") { "${it.text} (${date(it.remindAt)})" }
         val docs = card.documents.joinToString("; ") { "${if (it.received) "✅" else "⬜"} ${it.name}" }
         return listOf(
-            c.id.value.toString(),
+            // The human-readable code (UK-0264) is what the operator uses (/case,
+            // the client card); the internal numeric id is shown nowhere. A legacy
+            // codeless case falls back to "#<id>" so the column is never blank.
+            c.code.ifBlank { "#${c.id.value}" },
             c.clientName,
             c.country,
             status(c),
@@ -74,7 +77,7 @@ class ExportCases(
         const val TAB = "Cases"
 
         val HEADER = listOf(
-            "ID", "Клиент", "Страна", "Статус", "Оплата", "Поездка",
+            "Код", "Клиент", "Страна", "Статус", "Оплата", "Поездка",
             "Подача", "Этап", "Открытые действия", "Документы", "Создан", "Обновлён",
         )
 

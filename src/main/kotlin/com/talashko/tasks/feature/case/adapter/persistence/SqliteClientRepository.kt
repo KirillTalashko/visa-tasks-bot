@@ -35,15 +35,14 @@ class SqliteClientRepository(
             val id = conn.insertReturningId(
                 """
                 INSERT INTO clients(
-                    code, full_name, full_name_lc, telegram, telegram_id, phone, email,
+                    code, full_name, full_name_lc, telegram, phone, email,
                     citizenship, residence, birth_date, first_contact_date, last_contact_date,
                     source, referred_by, family_id, comment, created_at, updated_at)
-                VALUES ('', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES ('', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
                 fullName,
                 fullName.lowercase(),
                 draft.telegram,
-                draft.telegramId,
                 draft.phone,
                 draft.email,
                 draft.citizenship,
@@ -66,7 +65,6 @@ class SqliteClientRepository(
                 code = code,
                 fullName = fullName,
                 telegram = draft.telegram,
-                telegramId = draft.telegramId,
                 phone = draft.phone,
                 email = draft.email,
                 citizenship = draft.citizenship,
@@ -111,6 +109,17 @@ class SqliteClientRepository(
         conn.select("SELECT $CLIENT_COLUMNS FROM clients ORDER BY created_at, id") { it.toClient() }
     }
 
+    override suspend fun nextFamilyCode(): String = db.read { conn ->
+        // Read the existing FAM-* codes, take the highest number, add one. A tiny
+        // table, so a scan is cheaper than keeping a counter in sync.
+        val highest = conn.select(
+            "SELECT family_id FROM clients WHERE family_id LIKE 'FAM-%'",
+        ) { it.getString("family_id") }
+            .mapNotNull { FAM_NUMBER.find(it)?.value?.toIntOrNull() }
+            .maxOrNull() ?: 0
+        "FAM-%04d".format(highest + 1)
+    }
+
     override suspend fun setLastContactDate(id: ClientId, date: String): Boolean = db.transaction { conn ->
         conn.update(
             "UPDATE clients SET last_contact_date = ?, updated_at = ? WHERE id = ?",
@@ -120,18 +129,20 @@ class SqliteClientRepository(
 
     private companion object {
         const val CLIENT_COLUMNS =
-            "id, code, full_name, telegram, telegram_id, phone, email, citizenship, residence, " +
+            "id, code, full_name, telegram, phone, email, citizenship, residence, " +
                 "birth_date, first_contact_date, last_contact_date, source, referred_by, family_id, " +
                 "comment, created_at, updated_at"
 
         fun codeFor(id: Long): String = "CL-%04d".format(id)
+
+        /** The digits of a "FAM-0007" code. */
+        val FAM_NUMBER = Regex("""\d+""")
 
         fun ResultSet.toClient() = Client(
             id = ClientId(getLong("id")),
             code = getString("code"),
             fullName = getString("full_name"),
             telegram = getString("telegram"),
-            telegramId = getString("telegram_id"),
             phone = getString("phone"),
             email = getString("email"),
             citizenship = getString("citizenship"),

@@ -14,6 +14,7 @@ import com.talashko.tasks.feature.case.port.ClientRepository
 import com.talashko.tasks.platform.FeatureModule
 import com.talashko.tasks.platform.conversation.ConversationRouter
 import com.talashko.tasks.platform.conversation.adapter.SqliteConversationStore
+import com.talashko.tasks.shared.OutgoingMessage
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
 import kotlin.test.AfterTest
@@ -95,7 +96,6 @@ class ClientModuleTest {
         val answers = listOf(
             "Анна Иванова",  // full_name
             "@anna",         // telegram
-            "123456789",     // telegram_id
             "+7 900",        // phone
             "anna@mail.ru",  // email
             "РФ",            // citizenship
@@ -105,7 +105,7 @@ class ClientModuleTest {
             "-",             // last_contact_date (skip)
             "Рекомендация",  // source
             "Мария Петрова", // referred_by
-            "FAM-001",       // family_id
+            "FAM-1",         // family_id -> normalized to FAM-0001
             "-",             // comment (skip)
         )
         for (answer in answers) router.onText(chat, answer)
@@ -119,7 +119,6 @@ class ClientModuleTest {
         val c = clients.listAll().single()
         assertEquals("Анна Иванова", c.fullName)
         assertEquals("@anna", c.telegram)
-        assertEquals("123456789", c.telegramId)
         assertEquals("+7 900", c.phone)
         assertEquals("anna@mail.ru", c.email)
         assertEquals("РФ", c.citizenship)
@@ -128,9 +127,47 @@ class ClientModuleTest {
         assertEquals("07.09.2026", c.firstContactDate)
         assertEquals("Рекомендация", c.source)
         assertEquals("Мария Петрова", c.referredBy)
-        assertEquals("FAM-001", c.familyId)
+        assertEquals("FAM-0001", c.familyId, "a typed family code is normalized to FAM-NNNN")
         assertEquals("", c.lastContactDate, "«-» skips the field")
         assertEquals("", c.comment, "«-» skips the field")
+    }
+
+    /** Drives a client intake up to the family question, skipping all steps in between. */
+    private suspend fun intakeToFamily(fullName: String): OutgoingMessage {
+        router.onCallback(chat, "client:new")
+        router.onText(chat, fullName) // full_name
+        var prompt = router.onText(chat, "-") // telegram
+        repeat(9) { prompt = router.onText(chat, "-") } // phone … referred_by -> the family prompt
+        return prompt
+    }
+
+    @Test
+    fun `the family question suggests a namesake family and attaches to it`(): Unit = runBlocking {
+        clients.create(ClientDraft(fullName = "Иван Петров", familyId = "FAM-0003"))
+
+        val familyPrompt = intakeToFamily("Пётр Петров") // same surname
+        assertContains(familyPrompt.text, "FAM-0003") // the namesake's family is suggested
+        assertContains(familyPrompt.text, "Иван Петров") // with the member's name, so a coincidence is visible
+
+        router.onText(chat, "FAM-0003") // attach
+        router.onText(chat, "-") // comment
+        router.onText(chat, "да") // confirm
+
+        val petr = clients.listAll().first { it.fullName == "Пётр Петров" }
+        assertEquals("FAM-0003", petr.familyId)
+    }
+
+    @Test
+    fun `choosing a new family assigns the next FAM code`(): Unit = runBlocking {
+        clients.create(ClientDraft(fullName = "Иван Петров", familyId = "FAM-0003"))
+
+        intakeToFamily("Пётр Сидоров") // no namesake with a family
+        router.onText(chat, "новая") // start a new family
+        router.onText(chat, "-") // comment
+        router.onText(chat, "да") // confirm
+
+        val petr = clients.listAll().first { it.fullName == "Пётр Сидоров" }
+        assertEquals("FAM-0004", petr.familyId, "one past the existing FAM-0003")
     }
 
     @Test
@@ -145,7 +182,8 @@ class ClientModuleTest {
     @Test
     fun `declining the intake confirmation creates nothing`(): Unit = runBlocking {
         router.onCallback(chat, "client:new")
-        for (answer in listOf("Тест", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-")) {
+        // full_name + 12 more content steps (telegram … comment), all skipped.
+        for (answer in listOf("Тест") + List(12) { "-" }) {
             router.onText(chat, answer)
         }
         val reply = router.onText(chat, "нет")

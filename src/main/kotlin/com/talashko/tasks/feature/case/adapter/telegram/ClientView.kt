@@ -26,11 +26,7 @@ class ClientView(private val dates: RussianDate) {
     fun cardText(client: Client, cases: List<Case>): String = buildString {
         appendLine("📇 ${client.fullName} (${client.code})")
 
-        val tg = buildList {
-            if (client.telegram.isNotBlank()) add(client.telegram)
-            if (client.telegramId.isNotBlank()) add("id ${client.telegramId}")
-        }
-        if (tg.isNotEmpty()) appendLine("Telegram: ${tg.joinToString(" · ")}")
+        if (client.telegram.isNotBlank()) appendLine("Telegram: ${client.telegram}")
         if (client.phone.isNotBlank()) appendLine("Телефон: ${client.phone}")
         if (client.email.isNotBlank()) appendLine("Email: ${client.email}")
 

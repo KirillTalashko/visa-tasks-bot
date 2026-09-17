@@ -29,6 +29,13 @@ interface ClientRepository {
     suspend fun listAll(): List<Client>
 
     /**
+     * The next free "FAM-NNNN" family code - one past the highest existing one.
+     * Used by the intake when the operator starts a NEW family, so family codes
+     * stay uniform (and the Sheets sort groups a family cleanly).
+     */
+    suspend fun nextFamilyCode(): String
+
+    /**
      * Sets [lastContactDate] - written from the /client intake, and again
      * automatically when one of this client's cases is closed. Returns false only
      * if no such client exists.

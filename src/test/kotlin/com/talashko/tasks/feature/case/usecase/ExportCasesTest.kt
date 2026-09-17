@@ -38,7 +38,7 @@ class ExportCasesTest {
     fun `an empty database exports just the header`(): Unit = runBlocking {
         assertEquals(0, export())
         assertEquals(1, sheet.rows.size, "only the header row")
-        assertEquals("ID", sheet.rows.single().first())
+        assertEquals("Код", sheet.rows.single().first())
         assertContains(sheet.rows.single(), "Клиент")
     }
 
@@ -76,6 +76,17 @@ class ExportCasesTest {
         // The exact time pins the DISPLAY-zone conversion: TEST_NOW is 09:00 in
         // São Paulo but 12:00 in UTC, so a zone->UTC regression fails here.
         assertEquals("2026-09-15 09:00", row[10])
+    }
+
+    @Test
+    fun `the code column shows the case code, or #id for a codeless case`(): Unit = runBlocking {
+        cases.create(CaseDraft("Иван", "UK", code = "UK-0007", initialActions = listOf(ActionDraft("x", TEST_NOW))))
+        val legacy = cases.create(CaseDraft("Анна", "Литва", initialActions = listOf(ActionDraft("y", TEST_NOW))))
+
+        export()
+        val byName = sheet.rows.drop(1).associateBy { it[1] }
+        assertEquals("UK-0007", byName.getValue("Иван")[0], "the human-readable code, not the numeric id")
+        assertEquals("#${legacy.id.value}", byName.getValue("Анна")[0], "a codeless case falls back to #id")
     }
 
     @Test
