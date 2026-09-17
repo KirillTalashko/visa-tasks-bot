@@ -108,9 +108,11 @@ class PaymentActions(
         prompt = { "Когда напомнить об оплате? Кнопкой или датой («20.09», «+7»)." },
         keyboard = {
             listOf(
-                AnswerButton("+3 дня", "+3"),
-                AnswerButton("+неделя", "+7"),
-                AnswerButton("+2 недели", "+14"),
+                listOf(
+                    AnswerButton("+3 дня", "+3"),
+                    AnswerButton("+неделя", "+7"),
+                    AnswerButton("+2 недели", "+14"),
+                ),
             )
         },
         validate = { input ->

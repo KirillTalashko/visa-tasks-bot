@@ -234,7 +234,7 @@ class CaseCommandsTest {
     }
 
     @Test
-    fun `case finds by the human-readable code, case-insensitively`(): Unit = runBlocking {
+    fun `case finds by code, hyphen and case optional`(): Unit = runBlocking {
         cases.create(
             CaseDraft(
                 clientName = "Иван Петров",
@@ -244,7 +244,8 @@ class CaseCommandsTest {
             ),
         )
 
-        val reply = router.onCommand(chat, "case", listOf("uk-0001"))
+        // "uk0001" (no hyphen, lowercase) must still find "UK-0001".
+        val reply = router.onCommand(chat, "case", listOf("uk0001"))
         assertContains(reply.text, "📁 Иван Петров (UK)")
     }
 

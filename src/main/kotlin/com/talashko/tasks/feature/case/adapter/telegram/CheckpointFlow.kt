@@ -97,7 +97,7 @@ class CheckpointFlow(
     private fun nextActionStep() = Step(
         key = "next_action",
         prompt = { a -> "${a["client"]}: что дальше? Впишите следующее действие — или закройте кейс." },
-        keyboard = { listOf(AnswerButton("✅ Кейс завершён", CLOSE)) },
+        keyboard = { listOf(listOf(AnswerButton("✅ Кейс завершён", CLOSE))) },
         validate = { input ->
             val value = input.trim()
             when {
@@ -117,9 +117,11 @@ class CheckpointFlow(
         prompt = { "Когда напомнить? Кнопкой, датой («20.09») или со временем («20.09 15:30»)." },
         keyboard = {
             listOf(
-                AnswerButton("+3 дня", "+3"),
-                AnswerButton("+неделя", "+7"),
-                AnswerButton("+2 недели", "+14"),
+                listOf(
+                    AnswerButton("+3 дня", "+3"),
+                    AnswerButton("+неделя", "+7"),
+                    AnswerButton("+2 недели", "+14"),
+                ),
             )
         },
         validate = { input ->
@@ -138,9 +140,11 @@ class CheckpointFlow(
         // and the checkpoint loop continues instead of closing.
         keyboard = {
             listOf(
-                AnswerButton("✅ Дали", APPROVED),
-                AnswerButton("❌ Отказ", REFUSED),
-                AnswerButton("↩️ Отмена", BACK),
+                listOf(
+                    AnswerButton("✅ Дали", APPROVED),
+                    AnswerButton("❌ Отказ", REFUSED),
+                    AnswerButton("↩️ Отмена", BACK),
+                ),
             )
         },
         validate = { input ->
@@ -172,11 +176,13 @@ class CheckpointFlow(
             }.trimEnd()
         },
         keyboard = { a ->
-            buildList {
-                if (a["paid"] != "true") add(AnswerButton("💰 Оплата потом — напомню", PAY_LATER))
-                add(AnswerButton("Закрыть как есть", CLOSE_ASIS))
-                add(AnswerButton("↩️ Отмена", BACK)) // rewinds to the outcome choice
-            }
+            listOf(
+                buildList {
+                    if (a["paid"] != "true") add(AnswerButton("💰 Оплата потом — напомню", PAY_LATER))
+                    add(AnswerButton("Закрыть как есть", CLOSE_ASIS))
+                    add(AnswerButton("↩️ Отмена", BACK)) // rewinds to the outcome choice
+                },
+            )
         },
         validate = { input ->
             when (input.trim()) {

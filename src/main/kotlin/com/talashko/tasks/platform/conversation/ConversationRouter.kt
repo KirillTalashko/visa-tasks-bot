@@ -225,8 +225,9 @@ class ConversationRouter(
     // --- rendering & helpers ----------------------------------------------
 
     private suspend fun render(step: Step, answers: Answers, subject: String): OutgoingMessage {
-        val row = step.keyboard(answers).map { Button(it.label, "$FLOW_PREFIX$subject=${it.value}") }
-        val keyboard = if (row.isEmpty()) emptyList() else listOf(row)
+        val keyboard = step.keyboard(answers).map { row ->
+            row.map { Button(it.label, "$FLOW_PREFIX$subject=${it.value}") }
+        }
         return OutgoingMessage(step.prompt(answers), keyboard)
     }
 

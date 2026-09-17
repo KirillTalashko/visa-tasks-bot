@@ -36,7 +36,7 @@ class CaseUnderClientFlow(
         trigger = ConversationFlow.Trigger.ByCallback("case:new"),
         onStart = ::start,
         steps = listOf(
-            countryCode("country", "Код страны для номера кейса? (латиницей: UK, FR, US…)"),
+            countryCode("country", "Код страны для номера кейса? Выбери кнопкой или впиши код (UK, FR, US…)."),
             free("visa_type", "Тип визы? (Visitor, Schengen, B1/B2…) («-» пропустить)"),
             free("trip_dates", "Даты поездки? (как есть, «декабрь 2026») («-»)"),
             money("cost", "Стоимость услуги, ₽? (число, «-» — пропустить)"),
@@ -93,6 +93,8 @@ class CaseUnderClientFlow(
     private fun countryCode(key: String, question: String) = Step(
         key = key,
         prompt = { question },
+        // Buttons for the common countries (value = the code); anything else is typed.
+        keyboard = { countryButtonRows() },
         validate = { input ->
             val code = input.trim().uppercase()
             if (CODE.matches(code)) Validation.Accept(code)

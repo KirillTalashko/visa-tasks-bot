@@ -68,7 +68,9 @@ class Step(
      */
     val prompt: suspend (Answers) -> String,
     val validate: (String) -> Validation = { Validation.Accept(it.trim()) },
-    val keyboard: (Answers) -> List<AnswerButton> = { emptyList() },
+    /** Button ROWS offered as answers (empty = none). Rows let a long list - the
+     * intake's country picker - wrap instead of crowding one line. */
+    val keyboard: (Answers) -> List<List<AnswerButton>> = { emptyList() },
     /** Skip this step when the answers so far make it pointless. */
     val skipIf: (Answers) -> Boolean = { false },
 )

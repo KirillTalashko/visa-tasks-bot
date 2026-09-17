@@ -39,6 +39,16 @@ class SqliteCaseRepositoryTest {
     fun tearDown() = fixture.close()
 
     @Test
+    fun `findByCode tolerates a missing hyphen, case and spaces`(): Unit = runBlocking {
+        repository.create(CaseDraft("Иван", "UK", code = "UK-0264", initialActions = listOf(ActionDraft("x", TEST_NOW))))
+        for (q in listOf("UK-0264", "uk0264", "UK0264", " uk 0264 ")) {
+            assertEquals("UK-0264", repository.findByCode(q)?.code, "«$q» should resolve to UK-0264")
+        }
+        assertNull(repository.findByCode("UK-0000"), "a different code finds nothing")
+        assertNull(repository.findByCode(""), "empty finds nothing")
+    }
+
+    @Test
     fun `receivePayment adds to paid, upgrades paid, and applies only once`(): Unit = runBlocking {
         val case = repository.create(
             CaseDraft(
