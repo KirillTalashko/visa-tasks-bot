@@ -5,9 +5,9 @@ import com.talashko.tasks.feature.case.adapter.telegram.CaseCommands
 import com.talashko.tasks.feature.case.adapter.telegram.CaseDocs
 import com.talashko.tasks.feature.case.adapter.telegram.CaseEdit
 import com.talashko.tasks.feature.case.adapter.telegram.CheckpointFlow
-import com.talashko.tasks.feature.case.adapter.telegram.IntakeFlow
-import com.talashko.tasks.feature.case.usecase.ExportCases
+import com.talashko.tasks.feature.case.adapter.telegram.PaymentActions
 import com.talashko.tasks.feature.case.usecase.MorningDigest
+import com.talashko.tasks.feature.case.usecase.SheetExport
 import com.talashko.tasks.feature.case.usecase.TimedReminderDispatch
 import com.talashko.tasks.platform.CallbackHandler
 import com.talashko.tasks.platform.Command
@@ -25,27 +25,39 @@ private val log = KotlinLogging.logger {}
  * the bot is one line in App.kt; the router and scheduler discover everything
  * through here.
  *
- * [exporter] is null when the Google Sheets backup is not configured: /export
- * then says so and no periodic export job is scheduled, so the bot runs exactly
- * as before.
+ * [sheetExport] is null when the Google Sheets backup is not configured: /export
+ * then says so and no periodic export job is scheduled, so the bot runs exactly as
+ * before. When set, it writes all three tabs (cases, clients, dashboard).
  */
 class CaseModule(
-    intake: IntakeFlow,
     checkpoint: CheckpointFlow,
     callbacks: CaseCallbacks,
     commands: CaseCommands,
     edit: CaseEdit,
     docs: CaseDocs,
+    payments: PaymentActions,
     private val digest: MorningDigest,
     private val timedDispatch: TimedReminderDispatch,
-    private val exporter: ExportCases?,
+    private val sheetExport: SheetExport?,
 ) : FeatureModule {
 
-    override val flows: List<ConversationFlow> = listOf(intake.flow(), checkpoint.flow(), edit.flow(), docs.flow())
+    // /case, /edit and /docs are find-flows: given a surname or code inline they
+    // resolve at once, and bare they ask for one - so a typed answer reaches the
+    // search instead of leaking into whatever dialog was last open.
+    override val flows: List<ConversationFlow> = listOf(
+        checkpoint.flow(),
+        commands.findFlow(),
+        edit.setFlow(),
+        edit.findFlow(),
+        docs.addFlow(),
+        docs.findFlow(),
+        payments.gotFlow(),
+        payments.snoozeFlow(),
+    )
 
     override val callbacks: List<CallbackHandler> = callbacks.handlers() + edit.callbacks() + docs.callbacks()
 
-    override val commands: List<Command> = commands.commands() + edit.command() + docs.command() + exportCommand()
+    override val commands: List<Command> = commands.commands() + exportCommand()
 
     override val jobs: List<ScheduledJob> = buildList {
         // The untimed (09:00) reminders arrive batched in one morning message;
@@ -54,17 +66,20 @@ class CaseModule(
         // The reminders that carry an explicit time are delivered individually;
         // a 1-minute tick keeps "напомни в 18:00" close to 18:00.
         add(ScheduledJob("timed-dispatch", interval = 1.minutes) { timedDispatch() })
-        // Periodic backup snapshot to Google Sheets, only when configured.
-        exporter?.let { export -> add(ScheduledJob("sheets-export", interval = 30.minutes) { export.invoke() }) }
+        // Periodic backup snapshot to Google Sheets, only when configured: all
+        // three tabs (cases, clients, dashboard) in one job.
+        sheetExport?.let { export ->
+            add(ScheduledJob("sheets-export", interval = 30.minutes) { export.invoke() })
+        }
     }
 
     private fun exportCommand(): Command {
-        val export = exporter // local val so it smart-casts inside the handler lambda
-        return Command("export", "выгрузить кейсы в Google Sheets") {
+        val export = sheetExport // local val so it smart-casts inside the handler lambda
+        return Command("export", "выгрузить кейсы и клиентов в Google Sheets") {
             if (export == null) {
                 OutgoingMessage("Выгрузка в Google Sheets не настроена (нужны GOOGLE_SHEET_ID и ключ сервис-аккаунта).")
             } else {
-                runCatching { OutgoingMessage("Выгрузил кейсов в таблицу: ${export.invoke()}.") }
+                runCatching { OutgoingMessage("Выгрузил в таблицу: ${export.invoke()}.") }
                     .getOrElse {
                         log.error(it) { "manual /export failed" }
                         OutgoingMessage("Не удалось выгрузить в таблицу. Проверь доступ сервис-аккаунта; ошибка в логе.")

@@ -8,6 +8,7 @@ import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.CaseCard
 import com.talashko.tasks.feature.case.model.CaseDraft
 import com.talashko.tasks.feature.case.model.CaseId
+import com.talashko.tasks.feature.case.model.ClientId
 import com.talashko.tasks.feature.case.model.Document
 import com.talashko.tasks.feature.case.model.DocumentDraft
 import kotlin.time.Duration
@@ -47,6 +48,9 @@ interface CaseRepository {
 
     suspend fun findById(id: CaseId): Case?
 
+    /** Looks up by the human-readable code, e.g. "UK-0264"; null if none. Case-insensitive. */
+    suspend fun findByCode(code: String): Case?
+
     /** The case plus every action and document: what `/case` renders. */
     suspend fun card(id: CaseId): CaseCard?
 
@@ -60,6 +64,9 @@ interface CaseRepository {
 
     /** Every case, active and closed, oldest first - the full backup export reads this. */
     suspend fun listAll(): List<Case>
+
+    /** A client's cases, oldest first - the client card's visa history. */
+    suspend fun casesOfClient(clientId: ClientId): List<Case>
 
     /** Returns false only if no such case exists; writing the same value again counts as a write. */
     suspend fun setPaid(id: CaseId, paid: Boolean): Boolean
@@ -92,6 +99,15 @@ interface CaseRepository {
 
     /** Appends the next step of the chain and touches the case's updated_at. */
     suspend fun addAction(caseId: CaseId, draft: ActionDraft): Action
+
+    /**
+     * Records a payment against the action's case: marks the action DONE and adds
+     * [amount] to the case's paid_amount, marking it fully paid once the cost is
+     * covered. Atomic and idempotent - it applies ONLY while the action is still
+     * PENDING, so a reminder answered twice records the money once. Returns false
+     * if the action was already closed (nothing recorded).
+     */
+    suspend fun receivePayment(actionId: ActionId, amount: Int): Boolean
 
     suspend fun findAction(id: ActionId): Action?
 

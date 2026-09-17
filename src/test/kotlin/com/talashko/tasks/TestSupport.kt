@@ -3,6 +3,7 @@ package com.talashko.tasks
 import com.talashko.tasks.feature.case.model.Action
 import com.talashko.tasks.feature.case.port.CaseRepository
 import com.talashko.tasks.feature.case.port.Notifier
+import com.talashko.tasks.feature.case.port.RowStyle
 import com.talashko.tasks.feature.case.port.Spreadsheet
 import com.talashko.tasks.shared.OutgoingMessage
 import com.talashko.tasks.platform.conversation.ConversationKey
@@ -106,15 +107,27 @@ class FakeNotifier(var deliver: Boolean = true) : Notifier {
     }
 }
 
-/** A [Spreadsheet] that keeps the last grid it was handed, so the export is testable without Google. */
+/** A [Spreadsheet] that keeps the last grid per tab, so the export is testable without Google. */
 class FakeSpreadsheet : Spreadsheet {
-    var rows: List<List<String>> = emptyList()
-        private set
+    /** Last grid written to each tab. */
+    val gridByTab = mutableMapOf<String, List<List<String>>>()
+
+    /** Last row styles written to each tab (aligned to that tab's data rows). */
+    val stylesByTab = mutableMapOf<String, List<RowStyle>>()
+
     var writes = 0
         private set
 
-    override suspend fun replace(rows: List<List<String>>) {
-        this.rows = rows
+    /** The last grid written to ANY tab - convenience for single-tab tests. */
+    val rows: List<List<String>> get() = gridByTab.values.lastOrNull() ?: emptyList()
+
+    fun rowsOf(tab: String): List<List<String>> = gridByTab[tab] ?: emptyList()
+
+    fun stylesOf(tab: String): List<RowStyle> = stylesByTab[tab] ?: emptyList()
+
+    override suspend fun replace(tab: String, rows: List<List<String>>, rowStyles: List<RowStyle>) {
+        gridByTab[tab] = rows
+        stylesByTab[tab] = rowStyles
         writes++
     }
 }

@@ -1,8 +1,9 @@
 package com.talashko.tasks.feature.case.adapter.telegram
 
+import com.talashko.tasks.feature.case.model.CaseId
 import com.talashko.tasks.feature.case.port.CaseRepository
 import com.talashko.tasks.platform.Command
-import com.talashko.tasks.platform.CommandContext
+import com.talashko.tasks.platform.conversation.ConversationFlow
 import com.talashko.tasks.shared.OutgoingMessage
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -30,9 +31,19 @@ class CaseCommands(
         Command("today", "напоминания на сегодня (и просрочка)") { today() },
         Command("week", "напоминания на ближайшую неделю") { week() },
         Command("stalled", "кейсы без движения") { stalled() },
-        Command("case", "карточка кейса: /case <фамилия>") { case(it) },
         Command("list", "активные кейсы") { list() },
     )
+
+    /**
+     * `/case` as a find-flow: `/case Иванов` or `/case UK-0264` resolves at once,
+     * a bare `/case` asks for the surname or code and captures the reply.
+     */
+    fun findFlow(): ConversationFlow = FindFlow(
+        command = "case",
+        help = "карточка кейса: /case <фамилия | код>",
+        prompt = "Кого ищем? Фамилия или код кейса (UK-0264).",
+        resolve = ::resolveCase,
+    ).flow()
 
     /**
      * Everything scheduled up to the end of today, overdue included. Overdue is
@@ -62,19 +73,15 @@ class CaseCommands(
         )
     }
 
-    /** `/case Иванов` -> the card if one matches, a pick-list if several, a miss otherwise. */
-    private suspend fun case(ctx: CommandContext): OutgoingMessage {
-        val query = ctx.args.joinToString(" ").trim()
-        if (query.isEmpty()) return OutgoingMessage("Кого ищем? Например: /case Иванов")
+    /** `/case Иванов` / `/case UK-0264` -> the card if one matches, a pick-list if several, a miss otherwise. */
+    private suspend fun resolveCase(query: String): OutgoingMessage {
+        // An exact code match (UK-0264) wins; otherwise a name substring search.
+        cases.findByCode(query)?.let { return caseCard(it.id) }
 
         val found = cases.search(query)
         return when {
             found.isEmpty() -> OutgoingMessage("Никого не нашёл по «$query». /list — все активные.")
-            found.size == 1 -> {
-                // A tiny window: the case could vanish between search and card.
-                val card = cases.card(found.single().id) ?: return OutgoingMessage("Кейс не найден.")
-                OutgoingMessage(view.card(card))
-            }
+            found.size == 1 -> caseCard(found.single().id)
             else -> {
                 // Cap the pick-list: a broad query like "а" must not build a
                 // keyboard of a hundred buttons. Ask the user to narrow instead.
@@ -89,9 +96,15 @@ class CaseCommands(
         }
     }
 
+    /** A tiny window: the case could vanish between search and card. */
+    private suspend fun caseCard(id: CaseId): OutgoingMessage {
+        val card = cases.card(id) ?: return OutgoingMessage("Кейс не найден.")
+        return OutgoingMessage(view.card(card))
+    }
+
     private suspend fun list(): OutgoingMessage {
         val active = cases.listActive()
-        return view.caseList("Активные кейсы (${active.size}):", active, "Активных кейсов нет. /new — создать.")
+        return view.caseList("Активные кейсы (${active.size}):", active, "Активных кейсов нет. /client — завести клиента и кейс.")
     }
 
     private companion object {

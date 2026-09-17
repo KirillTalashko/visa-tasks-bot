@@ -5,14 +5,18 @@ import com.talashko.tasks.feature.case.model.ActionDraft
 import com.talashko.tasks.feature.case.model.ActionId
 import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.CaseId
+import com.talashko.tasks.feature.case.model.ClientId
 import com.talashko.tasks.feature.case.port.CaseRepository
+import com.talashko.tasks.feature.case.port.ClientRepository
 import com.talashko.tasks.platform.conversation.AnswerButton
 import com.talashko.tasks.platform.conversation.Answers
+import com.talashko.tasks.platform.conversation.BACK
 import com.talashko.tasks.platform.conversation.ConversationFlow
 import com.talashko.tasks.platform.conversation.ConversationKey
 import com.talashko.tasks.platform.conversation.StartResult
 import com.talashko.tasks.platform.conversation.Step
 import com.talashko.tasks.platform.conversation.Validation
+import com.talashko.tasks.shared.OutgoingMessage
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -35,6 +39,7 @@ import kotlin.time.Instant
  */
 class CheckpointFlow(
     private val cases: CaseRepository,
+    private val clients: ClientRepository,
     private val dates: RussianDate,
     private val clock: Clock,
 ) {
@@ -43,7 +48,7 @@ class CheckpointFlow(
         trigger = ConversationFlow.Trigger.ByCallback("act:done"),
         onStart = ::start,
         steps = listOf(nextActionStep(), remindStep(), outcomeStep(), closeConfirmStep()),
-        onComplete = ::finish,
+        onComplete = { key, answers -> OutgoingMessage(finish(key, answers)) },
     )
 
     private suspend fun start(param: String): StartResult {
@@ -80,6 +85,9 @@ class CheckpointFlow(
                 "client" to "${case.clientName} (${case.country})",
                 "action_id" to actionId.value.toString(),
                 "case_id" to action.caseId.value.toString(),
+                // Empty for a legacy client-less case: only a linked client's
+                // last-contact date is refreshed on close (feature-case.md).
+                "case_client_id" to (case.clientId?.value?.toString() ?: ""),
                 "paid" to case.paid.toString(),
                 "docs_pending" to pendingDocs,
             ),
@@ -89,7 +97,7 @@ class CheckpointFlow(
     private fun nextActionStep() = Step(
         key = "next_action",
         prompt = { a -> "${a["client"]}: что дальше? Впишите следующее действие — или закройте кейс." },
-        keyboard = { listOf(AnswerButton("✅ Кейс завершён", CLOSE)) },
+        keyboard = { listOf(listOf(AnswerButton("✅ Кейс завершён", CLOSE))) },
         validate = { input ->
             val value = input.trim()
             when {
@@ -109,9 +117,11 @@ class CheckpointFlow(
         prompt = { "Когда напомнить? Кнопкой, датой («20.09») или со временем («20.09 15:30»)." },
         keyboard = {
             listOf(
-                AnswerButton("+3 дня", "+3"),
-                AnswerButton("+неделя", "+7"),
-                AnswerButton("+2 недели", "+14"),
+                listOf(
+                    AnswerButton("+3 дня", "+3"),
+                    AnswerButton("+неделя", "+7"),
+                    AnswerButton("+2 недели", "+14"),
+                ),
             )
         },
         validate = { input ->
@@ -126,7 +136,17 @@ class CheckpointFlow(
         key = "outcome",
         skipIf = { it["next_action"] != CLOSE },
         prompt = { "Результат по кейсу?" },
-        keyboard = { listOf(AnswerButton("✅ Дали", APPROVED), AnswerButton("❌ Отказ", REFUSED)) },
+        // ↩️ Отмена rewinds to "что дальше?" - a mis-tapped "Кейс завершён" is undone
+        // and the checkpoint loop continues instead of closing.
+        keyboard = {
+            listOf(
+                listOf(
+                    AnswerButton("✅ Дали", APPROVED),
+                    AnswerButton("❌ Отказ", REFUSED),
+                    AnswerButton("↩️ Отмена", BACK),
+                ),
+            )
+        },
         validate = { input ->
             when (input.trim()) {
                 APPROVED -> Validation.Accept(APPROVED)
@@ -156,10 +176,13 @@ class CheckpointFlow(
             }.trimEnd()
         },
         keyboard = { a ->
-            buildList {
-                if (a["paid"] != "true") add(AnswerButton("💰 Оплата потом — напомню", PAY_LATER))
-                add(AnswerButton("Закрыть как есть", CLOSE_ASIS))
-            }
+            listOf(
+                buildList {
+                    if (a["paid"] != "true") add(AnswerButton("💰 Оплата потом — напомню", PAY_LATER))
+                    add(AnswerButton("Закрыть как есть", CLOSE_ASIS))
+                    add(AnswerButton("↩️ Отмена", BACK)) // rewinds to the outcome choice
+                },
+            )
         },
         validate = { input ->
             when (input.trim()) {
@@ -190,6 +213,13 @@ class CheckpointFlow(
             if (!closed) {
                 "Кейс уже был закрыт."
             } else {
+                // A closed case is the client's most recent contact - stamp it so
+                // the recency analytics have a date. Only this dialog's close does
+                // it (hung off `closed`), and only for a client-linked case.
+                a["case_client_id"].orEmpty().toLongOrNull()?.let {
+                    clients.setLastContactDate(ClientId(it), dates.todayNumeric())
+                }
+
                 val verdict = if (outcome == Case.Outcome.APPROVED) "виза дали ✅" else "отказ ❌"
 
                 // "Оплата потом": keep a payment reminder alive past close, exactly
@@ -199,7 +229,10 @@ class CheckpointFlow(
                 // digest even though the case is closed (visa done; money owed).
                 val payLater = a["close_confirm"] == PAY_LATER
                 if (payLater) {
-                    cases.addAction(caseId, ActionDraft("получить оплату", dates.reminderInDays(PAYMENT_REMIND_DAYS)))
+                    cases.addAction(
+                        caseId,
+                        ActionDraft("получить оплату", dates.reminderInDays(PAYMENT_REMIND_DAYS), isPayment = true),
+                    )
                 }
 
                 buildString {

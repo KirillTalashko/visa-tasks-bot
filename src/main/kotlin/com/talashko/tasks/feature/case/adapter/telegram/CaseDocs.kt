@@ -5,8 +5,6 @@ import com.talashko.tasks.feature.case.model.DocumentDraft
 import com.talashko.tasks.feature.case.port.CaseRepository
 import com.talashko.tasks.platform.CallbackContext
 import com.talashko.tasks.platform.CallbackHandler
-import com.talashko.tasks.platform.Command
-import com.talashko.tasks.platform.CommandContext
 import com.talashko.tasks.platform.conversation.Answers
 import com.talashko.tasks.platform.conversation.ConversationFlow
 import com.talashko.tasks.platform.conversation.ConversationKey
@@ -16,13 +14,13 @@ import com.talashko.tasks.platform.conversation.Validation
 import com.talashko.tasks.shared.OutgoingMessage
 
 /**
- * `/docs <фамилия>`: the document checklist as a live board. Intake captures the
- * documents once; after that there was no way to tick one off as it arrives or to
- * add one that surfaced later. This is that missing surface.
+ * `/docs <фамилия | код>`: the document checklist as a live board. Intake captures
+ * the documents once; after that there was no way to tick one off as it arrives or
+ * to add one that surfaced later. This is that missing surface.
  *
- * Shape mirrors [CaseEdit]: the command resolves the case and shows a menu of
- * toggle buttons (one per document) plus an add button. A toggle is a one-shot
- * callback that flips `received` and re-renders; adding is a one-step dialog.
+ * Shape mirrors [CaseEdit]: a find-flow resolves the case (surname or code) and
+ * shows a menu of toggle buttons (one per document) plus an add button. A toggle is
+ * a one-shot callback that flips `received` and re-renders; adding is a one-step dialog.
  *
  * Documents are addressed by a stable name-derived token ([documentToken]), never
  * by list position: a menu message stays tappable forever, and adding a document
@@ -34,14 +32,20 @@ class CaseDocs(
     private val cases: CaseRepository,
     private val view: CaseView,
 ) {
-    fun command(): Command = Command("docs", "документы кейса: /docs <фамилия>") { docs(it) }
+    /** `/docs Иванов` / `/docs UK-0264` -> the checklist; a bare `/docs` asks first. */
+    fun findFlow(): ConversationFlow = FindFlow(
+        command = "docs",
+        help = "документы кейса: /docs <фамилия | код>",
+        prompt = "Чьи документы? Фамилия или код кейса (UK-0264).",
+        resolve = ::resolveDocs,
+    ).flow()
 
-    fun flow(): ConversationFlow = ConversationFlow(
+    fun addFlow(): ConversationFlow = ConversationFlow(
         id = "docs-add",
         trigger = ConversationFlow.Trigger.ByCallback("doc:add"),
         onStart = ::startAdd,
         steps = listOf(nameStep()),
-        onComplete = ::finishAdd,
+        onComplete = { key, answers -> OutgoingMessage(finishAdd(key, answers)) },
     )
 
     fun callbacks(): List<CallbackHandler> = listOf(
@@ -49,11 +53,10 @@ class CaseDocs(
         CallbackHandler("doc:toggle") { toggle(it) },
     )
 
-    // --- /docs command ----------------------------------------------------
+    // --- /docs find-flow --------------------------------------------------
 
-    private suspend fun docs(ctx: CommandContext): OutgoingMessage {
-        val query = ctx.args.joinToString(" ").trim()
-        if (query.isEmpty()) return OutgoingMessage("Чьи документы? Например: /docs Иванов")
+    private suspend fun resolveDocs(query: String): OutgoingMessage {
+        cases.findByCode(query)?.let { return menu(it.id) }
 
         val found = cases.search(query)
         return when {

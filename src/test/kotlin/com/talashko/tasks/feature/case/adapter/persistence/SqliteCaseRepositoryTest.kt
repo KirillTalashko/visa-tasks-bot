@@ -9,6 +9,8 @@ import com.talashko.tasks.feature.case.model.Action
 import com.talashko.tasks.feature.case.model.ActionDraft
 import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.CaseDraft
+import com.talashko.tasks.feature.case.model.ClientDraft
+import com.talashko.tasks.feature.case.model.ClientId
 import com.talashko.tasks.feature.case.model.DocumentDraft
 import com.talashko.tasks.platform.db.select
 import com.talashko.tasks.platform.db.update
@@ -31,9 +33,95 @@ class SqliteCaseRepositoryTest {
     private val fixture = TestDatabase()
     private val clock = MutableClock(TEST_NOW)
     private val repository = SqliteCaseRepository(fixture.database, clock)
+    private val clients = SqliteClientRepository(fixture.database, clock)
 
     @AfterTest
     fun tearDown() = fixture.close()
+
+    @Test
+    fun `findByCode tolerates a missing hyphen, case and spaces`(): Unit = runBlocking {
+        repository.create(CaseDraft("Иван", "UK", code = "UK-0264", initialActions = listOf(ActionDraft("x", TEST_NOW))))
+        for (q in listOf("UK-0264", "uk0264", "UK0264", " uk 0264 ")) {
+            assertEquals("UK-0264", repository.findByCode(q)?.code, "«$q» should resolve to UK-0264")
+        }
+        assertNull(repository.findByCode("UK-0000"), "a different code finds nothing")
+        assertNull(repository.findByCode(""), "empty finds nothing")
+    }
+
+    @Test
+    fun `receivePayment adds to paid, upgrades paid, and applies only once`(): Unit = runBlocking {
+        val case = repository.create(
+            CaseDraft(
+                clientName = "Иван",
+                country = "UK",
+                cost = 40000,
+                initialActions = listOf(ActionDraft("оплата", TEST_NOW, isPayment = true)),
+            ),
+        )
+        val actionId = repository.card(case.id)!!.actions.single().id
+
+        // A partial payment accumulates but does not mark the case paid.
+        assertTrue(repository.receivePayment(actionId, 15000))
+        repository.findById(case.id)!!.let {
+            assertEquals(15000, it.paidAmount)
+            assertFalse(it.paid)
+        }
+        // The action is DONE now, so a repeat records nothing (idempotency guard).
+        assertFalse(repository.receivePayment(actionId, 15000), "a closed action takes no more money")
+        assertEquals(15000, repository.findById(case.id)!!.paidAmount, "no double count")
+    }
+
+    @Test
+    fun `a case round-trips its client link and money fields`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Анна Иванова"))
+        val case = repository.create(
+            draft(name = "Анна Иванова", country = "UK").copy(
+                clientId = client.id,
+                code = "UK-0264",
+                visaType = "Visitor",
+                // Distinct on purpose: equal values could not catch a cost/paid
+                // transposition on the write or the read path.
+                cost = 40000,
+                paidAmount = 15000,
+            ),
+        )
+        // Read from the DB (not the in-memory object create() returned), so a
+        // wrong column write/read is caught here.
+        val read = repository.findById(case.id)!!
+        assertEquals(client.id, read.clientId)
+        assertEquals("UK-0264", read.code)
+        assertEquals("Visitor", read.visaType)
+        assertEquals(40000, read.cost)
+        assertEquals(15000, read.paidAmount)
+        assertEquals(case, read, "what create returns must equal what findById reads")
+    }
+
+    @Test
+    fun `casesOfClient returns only that client's cases, oldest first`(): Unit = runBlocking {
+        val a = clients.create(ClientDraft(fullName = "Анна"))
+        val b = clients.create(ClientDraft(fullName = "Борис"))
+        repository.create(draft(name = "Анна", country = "UK").copy(clientId = a.id, code = "UK-1"))
+        repository.create(draft(name = "Анна", country = "FR").copy(clientId = a.id, code = "FR-2"))
+        repository.create(draft(name = "Борис", country = "US").copy(clientId = b.id, code = "US-3"))
+        // A legacy client-less case belongs to no one.
+        repository.create(draft(name = "Ничей", country = "DE"))
+
+        assertEquals(listOf("UK-1", "FR-2"), repository.casesOfClient(a.id).map { it.code })
+        assertEquals(listOf("US-3"), repository.casesOfClient(b.id).map { it.code })
+    }
+
+    @Test
+    fun `a client-linked case with no explicit code gets a generated country code`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Анна"))
+        // Country entered as a lowercase code; it is upper-cased and the id zero-padded.
+        val case = repository.create(draft(name = "Анна", country = "uk").copy(clientId = client.id))
+        assertEquals("UK-${"%04d".format(case.id.value)}", case.code)
+        assertEquals(case.code, repository.findById(case.id)!!.code)
+
+        // A legacy client-less case gets no code.
+        val orphan = repository.create(draft(name = "Ничей", country = "DE"))
+        assertEquals("", orphan.code)
+    }
 
     private fun draft(
         name: String = "Кирилл Талашко",
