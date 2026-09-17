@@ -186,6 +186,30 @@ class CheckpointFlowTest {
     }
 
     @Test
+    fun `re-picking the outcome after a cancel records the fresh choice`() = runBlocking {
+        val case = cases.create(
+            CaseDraft(
+                clientName = "Олег Н.",
+                country = "Литва",
+                paid = false, // unpaid -> close-confirm shows, so we can cancel back from it
+                initialActions = listOf(ActionDraft("заполнить лк", TEST_NOW)),
+            ),
+        )
+        val action = cases.card(case.id)!!.actions.single()
+
+        router.onCallback(chat, "act:done:${action.id.value}")
+        router.onCallback(chat, "flow:act:${action.id.value}=__close__")
+        router.onCallback(chat, "flow:act:${action.id.value}=approved") // first: Дали -> close-confirm
+        router.onCallback(chat, "flow:act:${action.id.value}=__back__") // cancel -> back to Результат
+        router.onCallback(chat, "flow:act:${action.id.value}=refused") // fresh: Отказ -> close-confirm
+        router.onCallback(chat, "flow:act:${action.id.value}=__close_asis__") // finalize
+
+        val card = cases.card(case.id)!!
+        assertEquals(Case.Status.CLOSED, card.case.status)
+        assertEquals(Case.Outcome.REFUSED, card.case.outcome, "the fresh outcome wins, not the stale «approved»")
+    }
+
+    @Test
     fun `closing a client-linked case stamps the client last-contact date`() = runBlocking {
         val client = clients.create(ClientDraft(fullName = "Мария Клиентова"))
         val case = cases.create(
