@@ -14,6 +14,7 @@ import com.talashko.tasks.feature.case.adapter.telegram.CaseEdit
 import com.talashko.tasks.feature.case.adapter.telegram.CaseUnderClientFlow
 import com.talashko.tasks.feature.case.adapter.telegram.CaseView
 import com.talashko.tasks.feature.case.adapter.telegram.CheckpointFlow
+import com.talashko.tasks.feature.case.adapter.telegram.PaymentActions
 import com.talashko.tasks.feature.case.adapter.telegram.RussianDate
 import com.talashko.tasks.feature.case.adapter.telegram.TelegramNotifier
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteDigestLog
@@ -117,6 +118,7 @@ fun main() {
         commands = CaseCommands(cases, dates, view, clock),
         edit = CaseEdit(cases, view),
         docs = CaseDocs(cases, view),
+        payments = PaymentActions(cases, dates),
         digest = digest,
         timedDispatch = TimedReminderDispatch(cases, notifier, clock),
         sheetExport = sheetExport,

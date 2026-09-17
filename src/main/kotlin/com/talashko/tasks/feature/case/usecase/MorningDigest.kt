@@ -2,6 +2,7 @@ package com.talashko.tasks.feature.case.usecase
 
 import com.talashko.tasks.feature.case.model.ActionWithClient
 import com.talashko.tasks.feature.case.port.CaseRepository
+import com.talashko.tasks.feature.case.reminderButtons
 import com.talashko.tasks.feature.case.port.DigestLog
 import com.talashko.tasks.feature.case.port.Notifier
 import com.talashko.tasks.shared.Button
@@ -105,9 +106,8 @@ class MorningDigest(
         // line at a glance - "✅ Кирилл" for "Кирилл (Испания) — заполнить ЛК".
         val keyboard = buildList {
             due.forEach { item ->
-                val id = item.action.id.value
                 val who = shortName(item.clientName)
-                add(listOf(Button("✅ $who", "act:done:$id"), Button("⏰ $who", "act:snooze:$id")))
+                add(reminderButtons(item, normalDone = who, normalSnooze = who))
             }
             stalled.forEach { item ->
                 add(listOf(Button("📁 ${shortName(item.clientName)}", "case:open:${item.caseId.value}")))

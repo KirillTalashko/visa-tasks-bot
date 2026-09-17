@@ -176,7 +176,7 @@ class CaseUnderClientFlow(
         val firstAction = ActionDraft(a.getValue("next_action"), remindAt, timed)
         val actions = buildList {
             add(firstAction)
-            if (outstanding > 0) add(ActionDraft("уточнить оплату", dates.reminderInDays(2)))
+            if (outstanding > 0) add(ActionDraft("уточнить оплату", dates.reminderInDays(2), isPayment = true))
         }
 
         // code left blank on purpose: the repository derives "<COUNTRY>-NNNN" from

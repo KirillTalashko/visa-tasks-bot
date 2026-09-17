@@ -24,6 +24,8 @@ data class Action(
      * in the morning digest; true = deliver on its own at that exact time.
      */
     val timed: Boolean,
+    /** A payment reminder ("уточнить/получить оплату"): its reminder offers 💰 Получил. */
+    val isPayment: Boolean,
     val status: Status,
     /** The bot sent the reminder. Persisted, so a restart does not resend it. */
     val notifiedAt: Instant?,
@@ -57,6 +59,8 @@ data class ActionDraft(
     val remindAt: Instant,
     /** true if a specific time was given (individual delivery); false = 09:00 digest. */
     val timed: Boolean = false,
+    /** A payment reminder - the digest/dispatch render it with 💰 Получил. */
+    val isPayment: Boolean = false,
 )
 
 /**

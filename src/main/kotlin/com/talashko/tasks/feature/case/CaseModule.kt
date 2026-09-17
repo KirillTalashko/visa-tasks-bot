@@ -5,6 +5,7 @@ import com.talashko.tasks.feature.case.adapter.telegram.CaseCommands
 import com.talashko.tasks.feature.case.adapter.telegram.CaseDocs
 import com.talashko.tasks.feature.case.adapter.telegram.CaseEdit
 import com.talashko.tasks.feature.case.adapter.telegram.CheckpointFlow
+import com.talashko.tasks.feature.case.adapter.telegram.PaymentActions
 import com.talashko.tasks.feature.case.usecase.MorningDigest
 import com.talashko.tasks.feature.case.usecase.SheetExport
 import com.talashko.tasks.feature.case.usecase.TimedReminderDispatch
@@ -34,6 +35,7 @@ class CaseModule(
     commands: CaseCommands,
     edit: CaseEdit,
     docs: CaseDocs,
+    payments: PaymentActions,
     private val digest: MorningDigest,
     private val timedDispatch: TimedReminderDispatch,
     private val sheetExport: SheetExport?,
@@ -49,6 +51,8 @@ class CaseModule(
         edit.findFlow(),
         docs.addFlow(),
         docs.findFlow(),
+        payments.gotFlow(),
+        payments.snoozeFlow(),
     )
 
     override val callbacks: List<CallbackHandler> = callbacks.handlers() + edit.callbacks() + docs.callbacks()
