@@ -94,7 +94,6 @@ class ClientModule(
         steps = listOf(
             required("full_name", "Имя и фамилия клиента?"),
             free("telegram", "Telegram (@ник)? («-» пропустить)"),
-            free("telegram_id", "Telegram ID? («-»)"),
             free("phone", "Телефон? («-»)"),
             free("email", "Email? («-»)"),
             free("citizenship", "Гражданство? («-»)"),
@@ -104,7 +103,7 @@ class ClientModule(
             free("last_contact_date", "Дата последнего обращения? («-» — подтянется при закрытии кейса)"),
             free("source", "Источник? (реклама / рекомендация / …) («-»)"),
             free("referred_by", "Кто рекомендовал? («-»)"),
-            free("family_id", "Family ID / семья? («-»)"),
+            familyStep(),
             free("comment", "Комментарий? («-»)"),
             confirm("confirm"),
         ),
@@ -112,11 +111,13 @@ class ClientModule(
     )
 
     private suspend fun createClient(key: ConversationKey, a: Answers): String {
+        // Resolve the family choice here (a DB call): "новая" gets the next FAM code,
+        // a typed code is normalized to FAM-NNNN, blank stays blank.
+        val familyId = resolveFamily(a["family_id"].orEmpty())
         val client = clients.create(
             ClientDraft(
                 fullName = a.getValue("full_name"),
                 telegram = a["telegram"].orEmpty(),
-                telegramId = a["telegram_id"].orEmpty(),
                 phone = a["phone"].orEmpty(),
                 email = a["email"].orEmpty(),
                 citizenship = a["citizenship"].orEmpty(),
@@ -126,12 +127,22 @@ class ClientModule(
                 lastContactDate = a["last_contact_date"].orEmpty(),
                 source = a["source"].orEmpty(),
                 referredBy = a["referred_by"].orEmpty(),
-                familyId = a["family_id"].orEmpty(),
+                familyId = familyId,
                 comment = a["comment"].orEmpty(),
             ),
         )
         // A brand-new client has no cases yet.
         return "✅ Клиент заведён: ${client.fullName} (${client.code}).\n\n${view.cardText(client, emptyList())}"
+    }
+
+    /** "новая" -> the next FAM code; a typed code -> normalized; blank -> blank. */
+    private suspend fun resolveFamily(raw: String): String {
+        val value = raw.trim()
+        return when {
+            value.isEmpty() -> ""
+            familyIsNew(value) -> clients.nextFamilyCode()
+            else -> normalizeFamilyCode(value)
+        }
     }
 
     // --- step builders ----------------------------------------------------
@@ -151,9 +162,46 @@ class ClientModule(
         validate = { Validation.Accept(cleanDash(it)) },
     )
 
+    /**
+     * The family question, phrased from a live lookup: it searches namesakes by
+     * the entered surname and, if any already belong to a family, offers to attach
+     * to it (feature-case.md, the /client intake). The value is kept raw here and
+     * turned into a FAM-code in [resolveFamily] at save time.
+     */
+    private fun familyStep() = Step(
+        key = "family_id",
+        prompt = { a ->
+            val families = familiesOfNamesakes(a["full_name"].orEmpty())
+            if (families.isNotEmpty()) {
+                val lines = families.joinToString("\n") { (code, who) -> "• $code — $who" }
+                "Семья? Нашёл однофамильцев:\n$lines\n" +
+                    "Впиши код (напр. ${families.first().first}) — привязать, «новая» — новая семья, «-» — пропустить."
+            } else {
+                "Семья? «новая» — заведу новый код, «-» — пропустить."
+            }
+        },
+        validate = { Validation.Accept(cleanDash(it)) },
+    )
+
+    /**
+     * Namesakes who already belong to a family, grouped as (FAM code -> member
+     * names). The names matter: the search is a substring match, so it can turn up
+     * a coincidental hit ("Ким" inside "Акимов"), and showing who is in the family
+     * lets the operator tell a real relative from a spurious one.
+     */
+    private suspend fun familiesOfNamesakes(fullName: String): List<Pair<String, String>> {
+        val surname = surnameOf(fullName)
+        if (surname.isEmpty()) return emptyList()
+        return clients.search(surname)
+            .filter { it.familyId.isNotBlank() }
+            .groupBy { it.familyId }
+            .toSortedMap()
+            .map { (code, members) -> code to members.joinToString(", ") { it.fullName } }
+    }
+
     private fun confirm(key: String) = Step(
         key = key,
-        prompt = ::summary,
+        prompt = { summary(it) },
         validate = { input ->
             when (asBool(input)) {
                 true -> Validation.Accept("yes")
@@ -167,7 +215,6 @@ class ClientModule(
         appendLine("Проверьте клиента:")
         appendLine("ФИО: ${a["full_name"]}")
         line("Telegram", a["telegram"])
-        line("Telegram ID", a["telegram_id"])
         line("Телефон", a["phone"])
         line("Email", a["email"])
         line("Гражданство", a["citizenship"])
@@ -177,7 +224,7 @@ class ClientModule(
         line("Последнее обращение", a["last_contact_date"])
         line("Источник", a["source"])
         line("Рекомендовал", a["referred_by"])
-        line("Family ID", a["family_id"])
+        line("Family ID", familyShown(a["family_id"].orEmpty()))
         line("Комментарий", a["comment"])
         append("\nСохранить? (да / нет)")
     }
@@ -203,5 +250,27 @@ class ClientModule(
         fun cleanDash(raw: String?): String = raw.orEmpty().trim().let { if (it == "-") "" else it }
 
         fun shortName(fullName: String): String = fullName.trim().substringBefore(' ').ifEmpty { fullName }
+
+        val NEW_FAMILY = setOf("новая", "new", "+")
+        val DIGITS = Regex("""\d+""")
+
+        /** Surname = the last whitespace-separated token of "Имя Фамилия". */
+        fun surnameOf(fullName: String): String =
+            fullName.trim().split(Regex("""\s+""")).lastOrNull().orEmpty()
+
+        fun familyIsNew(raw: String): Boolean = raw.trim().lowercase() in NEW_FAMILY
+
+        /** "FAM-3" / "3" / "fam-0003" -> "FAM-0003"; a non-numeric label is kept trimmed. */
+        fun normalizeFamilyCode(raw: String): String {
+            val n = DIGITS.find(raw)?.value?.toIntOrNull() ?: return raw.trim()
+            return "FAM-%04d".format(n)
+        }
+
+        /** How the family choice reads in the confirmation summary. */
+        fun familyShown(raw: String): String = when {
+            raw.trim().isEmpty() -> ""
+            familyIsNew(raw) -> "новая семья (код присвоится)"
+            else -> normalizeFamilyCode(raw)
+        }
     }
 }

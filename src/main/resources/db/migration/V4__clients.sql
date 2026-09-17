@@ -11,7 +11,6 @@ CREATE TABLE clients (
     -- LIKE are ASCII-only, so the fold is done in Kotlin (same as cases).
     full_name_lc       TEXT    NOT NULL,
     telegram           TEXT    NOT NULL DEFAULT '',
-    telegram_id        TEXT    NOT NULL DEFAULT '',
     phone              TEXT    NOT NULL DEFAULT '',
     email              TEXT    NOT NULL DEFAULT '',
     citizenship        TEXT    NOT NULL DEFAULT '',

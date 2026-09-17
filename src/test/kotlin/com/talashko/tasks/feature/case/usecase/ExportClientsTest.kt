@@ -128,7 +128,6 @@ class ExportClientsTest {
             ClientDraft(
                 fullName = "Анна Иванова",
                 telegram = "@anna",
-                telegramId = "123",
                 phone = "+7 900",
                 email = "anna@mail.ru",
                 citizenship = "РФ",
@@ -144,7 +143,7 @@ class ExportClientsTest {
         )
 
         export()
-        // Columns 0..19, each value distinct so a transposition fails here.
+        // Columns 0..18, each value distinct so a transposition fails here.
         val row = sheet.rowsOf(TAB)[1]
         assertEquals("CL-0001", row[0])
         assertEquals("Анна Иванова", row[1])
@@ -159,13 +158,12 @@ class ExportClientsTest {
         assertEquals("+7 900", row[10])
         assertEquals("anna@mail.ru", row[11])
         assertEquals("@anna", row[12])
-        assertEquals("123", row[13])
-        assertEquals("15.04.1990", row[14])
-        assertEquals("07.09.2026", row[15])
-        assertEquals("Реклама", row[16])
-        assertEquals("Пётр", row[17])
-        assertEquals("FAM-001", row[18])
-        assertEquals("важный клиент", row[19])
+        assertEquals("15.04.1990", row[13])
+        assertEquals("07.09.2026", row[14])
+        assertEquals("Реклама", row[15])
+        assertEquals("Пётр", row[16])
+        assertEquals("FAM-001", row[17])
+        assertEquals("важный клиент", row[18])
     }
 
     @Test

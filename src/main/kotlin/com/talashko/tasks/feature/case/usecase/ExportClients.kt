@@ -77,7 +77,6 @@ class ExportClients(
             client.phone,
             client.email,
             client.telegram,
-            client.telegramId,
             client.birthDate,
             client.firstContactDate,
             client.source,
@@ -95,7 +94,7 @@ class ExportClients(
         val HEADER = listOf(
             "Код", "ФИО", "Категория", "Последнее обращение", "Дней без контакта",
             "Кейсов", "Выручка", "Последняя страна", "Гражданство", "Проживание",
-            "Телефон", "Email", "Telegram", "Telegram ID", "Дата рождения",
+            "Телефон", "Email", "Telegram", "Дата рождения",
             "Первое обращение", "Источник", "Кто рекомендовал", "Family ID", "Комментарий",
         )
 

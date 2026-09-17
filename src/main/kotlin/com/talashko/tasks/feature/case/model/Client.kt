@@ -22,7 +22,6 @@ data class Client(
     val code: String,
     val fullName: String,
     val telegram: String,
-    val telegramId: String,
     val phone: String,
     val email: String,
     val citizenship: String,
@@ -48,7 +47,6 @@ data class Client(
 data class ClientDraft(
     val fullName: String,
     val telegram: String = "",
-    val telegramId: String = "",
     val phone: String = "",
     val email: String = "",
     val citizenship: String = "",

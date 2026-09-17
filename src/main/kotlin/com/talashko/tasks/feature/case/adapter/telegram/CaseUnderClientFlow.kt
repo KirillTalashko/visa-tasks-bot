@@ -125,7 +125,7 @@ class CaseUnderClientFlow(
 
     private fun confirm(key: String) = Step(
         key = key,
-        prompt = ::summary,
+        prompt = { summary(it) },
         validate = { input ->
             when (asBool(input)) {
                 true -> Validation.Accept("yes")
