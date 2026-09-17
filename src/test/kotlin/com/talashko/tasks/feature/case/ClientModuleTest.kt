@@ -47,6 +47,7 @@ class ClientModuleTest {
     fun `bare client offers a create button`(): Unit = runBlocking {
         val reply = router.onCommand(chat, "client", emptyList())
         assertContains(reply.text, "Найти клиента")
+        assertContains(reply.text, "CL-000N") // the prompt mentions searching by client number
         assertEquals("client:new", reply.keyboard.single().single().callbackData)
     }
 
