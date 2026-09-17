@@ -254,7 +254,7 @@ class ConversationRouterTest {
                     Step(
                         key = "note",
                         prompt = { "Заметка для ${it["p"]}?" },
-                        keyboard = { listOf(AnswerButton("Пропустить", "-")) },
+                        keyboard = { listOf(listOf(AnswerButton("Пропустить", "-"))) },
                     ),
                 ),
                 onComplete = { key, answers -> completed += (answers + ("subject" to key.subjectId)); OutgoingMessage("готово ${key.subjectId}") },

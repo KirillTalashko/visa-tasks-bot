@@ -66,9 +66,10 @@ class ClientModuleTest {
     }
 
     @Test
-    fun `client can be looked up by its code`(): Unit = runBlocking {
-        clients.create(ClientDraft(fullName = "Анна Смирнова"))
-        val reply = router.onCommand(chat, "client", listOf("CL-0001"))
+    fun `client is found by code, hyphen and case optional`(): Unit = runBlocking {
+        clients.create(ClientDraft(fullName = "Анна Смирнова")) // -> CL-0001
+        // "cl0001" (no hyphen, lowercase) must still find "CL-0001".
+        val reply = router.onCommand(chat, "client", listOf("cl0001"))
         assertContains(reply.text, "📇 Анна Смирнова")
     }
 
@@ -235,6 +236,33 @@ class ClientModuleTest {
         // Two actions: the first action plus the "уточнить оплату" chase.
         val texts = cases.card(case.id)!!.actions.map { it.text }.toSet()
         assertEquals(setOf("Заполнить анкету", "уточнить оплату"), texts)
+    }
+
+    @Test
+    fun `the new-case country step offers country buttons in rows`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Кнопочник"))
+
+        val ask = router.onCallback(chat, "case:new:${client.id.value}")
+        assertContains(ask.text, "Код страны")
+        assertTrue(ask.keyboard.size > 1, "country buttons wrap into several rows")
+        val uk = ask.keyboard.flatten().single { it.label.contains("Великобритания") }
+        assertEquals("flow:case:new:${client.id.value}=UK", uk.callbackData)
+    }
+
+    @Test
+    fun `picking a country button sets the case code from its abbreviation`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Выборщик"))
+        router.onCallback(chat, "case:new:${client.id.value}")
+
+        // Press the США button (value "US") instead of typing the code.
+        router.onCallback(chat, "flow:case:new:${client.id.value}=US")
+        // The rest of the questionnaire, minus the country answer.
+        for (answer in caseAnswers(country = "US", cost = "0", paid = "0").drop(1)) router.onText(chat, answer)
+        router.onText(chat, "да")
+
+        val case = cases.casesOfClient(client.id).single()
+        assertEquals("US", case.country)
+        assertEquals("US-0001", case.code)
     }
 
     @Test

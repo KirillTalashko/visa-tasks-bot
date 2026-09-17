@@ -86,8 +86,17 @@ class SqliteClientRepository(
         conn.selectOne("SELECT $CLIENT_COLUMNS FROM clients WHERE id = ?", id.value) { it.toClient() }
     }
 
-    override suspend fun findByCode(code: String): Client? = db.read { conn ->
-        conn.selectOne("SELECT $CLIENT_COLUMNS FROM clients WHERE code = ?", code.trim()) { it.toClient() }
+    override suspend fun findByCode(code: String): Client? {
+        // Tolerate "CL0001" / "cl-0001" / "CL 0001" for the stored "CL-0001": both
+        // sides are upper-cased and stripped of the hyphen/spaces before comparing.
+        val normalized = code.trim().uppercase().replace("-", "").replace(" ", "")
+        if (normalized.isEmpty()) return null
+        return db.read { conn ->
+            conn.selectOne(
+                "SELECT $CLIENT_COLUMNS FROM clients WHERE code <> '' AND UPPER(REPLACE(code, '-', '')) = ?",
+                normalized,
+            ) { it.toClient() }
+        }
     }
 
     override suspend fun search(query: String): List<Client> {

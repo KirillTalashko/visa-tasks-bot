@@ -126,13 +126,14 @@ class SqliteCaseRepository(
     }
 
     override suspend fun findByCode(code: String): Case? {
-        val wanted = code.trim()
-        if (wanted.isEmpty()) return null // an empty code column must never match a blank query
+        // Tolerate "uk0264" / "UK-0264" / "uk 0264" for the stored "UK-0264": both
+        // sides are upper-cased and stripped of the hyphen/spaces before comparing.
+        val normalized = code.trim().uppercase().replace("-", "").replace(" ", "")
+        if (normalized.isEmpty()) return null // an empty code column must never match a blank query
         return db.read { conn ->
-            // Codes are generated uppercase ("UK-0264"); fold both sides so "uk-0264" also finds it.
             conn.selectOne(
-                "SELECT $CASE_COLUMNS FROM cases WHERE code <> '' AND UPPER(code) = UPPER(?)",
-                wanted,
+                "SELECT $CASE_COLUMNS FROM cases WHERE code <> '' AND UPPER(REPLACE(code, '-', '')) = ?",
+                normalized,
             ) { it.toCase() }
         }
     }

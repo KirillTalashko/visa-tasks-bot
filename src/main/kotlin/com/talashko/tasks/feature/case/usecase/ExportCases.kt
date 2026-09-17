@@ -50,7 +50,6 @@ class ExportCases(
             // codeless case falls back to "#<id>" so the column is never blank.
             c.code.ifBlank { "#${c.id.value}" },
             c.clientName,
-            c.country,
             status(c),
             if (c.paid) "да" else "нет",
             c.tripDates,
@@ -76,8 +75,9 @@ class ExportCases(
     private companion object {
         const val TAB = "Cases"
 
+        // No "Страна" column: the code already carries it (US-0001 -> США).
         val HEADER = listOf(
-            "Код", "Клиент", "Страна", "Статус", "Оплата", "Поездка",
+            "Код", "Клиент", "Статус", "Оплата", "Поездка",
             "Подача", "Этап", "Открытые действия", "Документы", "Создан", "Обновлён",
         )
 

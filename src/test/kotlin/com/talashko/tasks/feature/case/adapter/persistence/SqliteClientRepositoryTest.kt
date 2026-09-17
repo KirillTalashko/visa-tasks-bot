@@ -43,6 +43,16 @@ class SqliteClientRepositoryTest {
     }
 
     @Test
+    fun `findByCode tolerates a missing hyphen, case and spaces`(): Unit = runBlocking {
+        clients.create(ClientDraft(fullName = "Анна")) // -> CL-0001
+        for (q in listOf("CL-0001", "cl0001", "CL0001", "cl-0001", " cl 0001 ")) {
+            assertEquals("CL-0001", clients.findByCode(q)?.code, "«$q» should resolve to CL-0001")
+        }
+        assertNull(clients.findByCode("CL-0002"), "a different code finds nothing")
+        assertNull(clients.findByCode(""), "empty finds nothing")
+    }
+
+    @Test
     fun `nextFamilyCode is one past the highest existing family number`(): Unit = runBlocking {
         assertEquals("FAM-0001", clients.nextFamilyCode(), "no families yet -> the first")
 
