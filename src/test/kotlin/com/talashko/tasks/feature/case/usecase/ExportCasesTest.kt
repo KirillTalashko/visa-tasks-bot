@@ -38,7 +38,7 @@ class ExportCasesTest {
     fun `an empty database exports just the header`(): Unit = runBlocking {
         assertEquals(0, export())
         assertEquals(1, sheet.rows.size, "only the header row")
-        assertEquals("ID", sheet.rows.single().first())
+        assertEquals("Код", sheet.rows.single().first())
         assertContains(sheet.rows.single(), "Клиент")
     }
 
@@ -59,23 +59,33 @@ class ExportCasesTest {
         assertEquals(1, export())
         assertEquals(2, sheet.rows.size, "header + one case")
 
-        // Columns: ID, Клиент, Страна, Статус, Оплата, Поездка, Подача, Этап,
-        //          Открытые действия, Документы, Создан, Обновлён.
+        // Columns: Код, Клиент, Статус, Оплата, Поездка, Подача, Этап,
+        //          Открытые действия, Документы, Создан, Обновлён. (No Страна.)
         val row = sheet.rows[1]
         assertEquals("Иван Петров", row[1])
-        assertEquals("США", row[2])
-        assertEquals("активен", row[3])
-        assertEquals("да", row[4])
-        assertEquals("декабрь 2026", row[5])
-        assertEquals("не известно", row[6])
-        assertEquals("", row[7], "no stage set")
-        assertContains(row[8], "заполнить лк")
-        assertContains(row[8], "2026-09-15") // the reminder date, ISO in São Paulo
-        assertContains(row[9], "✅ паспорт")
-        assertContains(row[9], "⬜ фото")
+        assertEquals("активен", row[2])
+        assertEquals("да", row[3])
+        assertEquals("декабрь 2026", row[4])
+        assertEquals("не известно", row[5])
+        assertEquals("", row[6], "no stage set")
+        assertContains(row[7], "заполнить лк")
+        assertContains(row[7], "2026-09-15") // the reminder date, ISO in São Paulo
+        assertContains(row[8], "✅ паспорт")
+        assertContains(row[8], "⬜ фото")
         // The exact time pins the DISPLAY-zone conversion: TEST_NOW is 09:00 in
         // São Paulo but 12:00 in UTC, so a zone->UTC regression fails here.
-        assertEquals("2026-09-15 09:00", row[10])
+        assertEquals("2026-09-15 09:00", row[9])
+    }
+
+    @Test
+    fun `the code column shows the case code, or #id for a codeless case`(): Unit = runBlocking {
+        cases.create(CaseDraft("Иван", "UK", code = "UK-0007", initialActions = listOf(ActionDraft("x", TEST_NOW))))
+        val legacy = cases.create(CaseDraft("Анна", "Литва", initialActions = listOf(ActionDraft("y", TEST_NOW))))
+
+        export()
+        val byName = sheet.rows.drop(1).associateBy { it[1] }
+        assertEquals("UK-0007", byName.getValue("Иван")[0], "the human-readable code, not the numeric id")
+        assertEquals("#${legacy.id.value}", byName.getValue("Анна")[0], "a codeless case falls back to #id")
     }
 
     @Test
@@ -86,7 +96,7 @@ class ExportCasesTest {
         cases.close(case.id, Case.Outcome.APPROVED)
 
         export()
-        assertEquals("закрыт: виза дали", sheet.rows[1][3])
+        assertEquals("закрыт: виза дали", sheet.rows[1][2]) // Статус column (Страна removed)
     }
 
     @Test
@@ -98,7 +108,7 @@ class ExportCasesTest {
         assertEquals(2, export())
         assertEquals(3, sheet.rows.size, "header + both the active and the closed case")
         // The refused case is created second, so oldest-first it is row index 2.
-        assertEquals("закрыт: отказ", sheet.rows[2][3])
+        assertEquals("закрыт: отказ", sheet.rows[2][2]) // Статус column
 
         // A second run overwrites the sheet, it does not append.
         assertEquals(2, export())

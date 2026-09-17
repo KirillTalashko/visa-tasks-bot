@@ -4,8 +4,6 @@ import com.talashko.tasks.feature.case.model.CaseId
 import com.talashko.tasks.feature.case.port.CaseRepository
 import com.talashko.tasks.platform.CallbackContext
 import com.talashko.tasks.platform.CallbackHandler
-import com.talashko.tasks.platform.Command
-import com.talashko.tasks.platform.CommandContext
 import com.talashko.tasks.platform.conversation.Answers
 import com.talashko.tasks.platform.conversation.ConversationFlow
 import com.talashko.tasks.platform.conversation.ConversationKey
@@ -15,28 +13,34 @@ import com.talashko.tasks.platform.conversation.Validation
 import com.talashko.tasks.shared.OutgoingMessage
 
 /**
- * `/edit <фамилия>`: fix a case's free-text fields (поездка, подача, этап) after
- * intake, and toggle the paid flag. Intake captures each field once; without
+ * `/edit <фамилия | код>`: fix a case's free-text fields (поездка, подача, этап)
+ * after intake, and toggle the paid flag. Intake captures each field once; without
  * /edit a later change - the client finally paid, the trip moved, the stage
  * advanced - has nowhere to go.
  *
- * Shape: the command resolves the case and shows an edit menu of buttons. A field
- * button opens a one-step dialog for the new value (a ByCallback flow, so the
- * subject travels in the button and two edits never cross). The paid button is a
- * one-shot toggle that re-renders the menu with the flag flipped.
+ * Shape: a find-flow resolves the case (surname or code) and shows an edit menu of
+ * buttons. A field button opens a one-step dialog for the new value (a ByCallback
+ * flow, so the subject travels in the button and two edits never cross). The paid
+ * button is a one-shot toggle that re-renders the menu with the flag flipped.
  */
 class CaseEdit(
     private val cases: CaseRepository,
     private val view: CaseView,
 ) {
-    fun command(): Command = Command("edit", "изменить кейс: /edit <фамилия>") { edit(it) }
+    /** `/edit Иванов` / `/edit UK-0264` -> the edit menu; a bare `/edit` asks first. */
+    fun findFlow(): ConversationFlow = FindFlow(
+        command = "edit",
+        help = "изменить кейс: /edit <фамилия | код>",
+        prompt = "Кого редактируем? Фамилия или код кейса (UK-0264).",
+        resolve = ::resolveEdit,
+    ).flow()
 
-    fun flow(): ConversationFlow = ConversationFlow(
+    fun setFlow(): ConversationFlow = ConversationFlow(
         id = "edit",
         trigger = ConversationFlow.Trigger.ByCallback("edit:set"),
         onStart = ::startEdit,
         steps = listOf(valueStep()),
-        onComplete = ::finishEdit,
+        onComplete = { key, answers -> OutgoingMessage(finishEdit(key, answers)) },
     )
 
     fun callbacks(): List<CallbackHandler> = listOf(
@@ -44,11 +48,10 @@ class CaseEdit(
         CallbackHandler("edit:paid") { togglePaid(it) },
     )
 
-    // --- /edit command ----------------------------------------------------
+    // --- /edit find-flow --------------------------------------------------
 
-    private suspend fun edit(ctx: CommandContext): OutgoingMessage {
-        val query = ctx.args.joinToString(" ").trim()
-        if (query.isEmpty()) return OutgoingMessage("Кого редактируем? Например: /edit Иванов")
+    private suspend fun resolveEdit(query: String): OutgoingMessage {
+        cases.findByCode(query)?.let { return view.editMenu(it) }
 
         val found = cases.search(query)
         return when {

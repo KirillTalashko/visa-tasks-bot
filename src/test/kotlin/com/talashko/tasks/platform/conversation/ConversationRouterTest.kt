@@ -43,7 +43,7 @@ class ConversationRouterTest {
                 },
             ),
         ),
-        onComplete = { _, answers -> completed += answers; "Готово, ${answers["name"]}." },
+        onComplete = { _, answers -> completed += answers; OutgoingMessage("Готово, ${answers["name"]}.") },
     )
 
     private fun module(vararg commands: Command) = object : FeatureModule {
@@ -86,6 +86,47 @@ class ConversationRouterTest {
         val state = store.find(ConversationKey(chat))!!
         assertEquals(0, state.stepIndex, "must not advance on a rejected answer")
         assertTrue(state.answers.isEmpty())
+    }
+
+    @Test
+    fun `a reject mid-flow keeps the earlier answers and then completes`() = runBlocking {
+        val r = router()
+        r.onCommand(chat, "hi", emptyList())
+        r.onText(chat, "Иван") // step 0 accepted -> now on the confirm step
+
+        // Rejecting on step 1 must NOT lose the name captured on step 0.
+        val rejected = r.onText(chat, "может быть")
+        assertEquals("да или нет?", rejected.text)
+        val state = store.find(ConversationKey(chat))!!
+        assertEquals(1, state.stepIndex, "must stay on the confirm step")
+        assertEquals("Иван", state.answers["name"], "the earlier answer must survive the reject")
+
+        // A valid answer now completes with the earlier answer intact.
+        r.onText(chat, "да")
+        assertEquals(listOf(mapOf("name" to "Иван", "confirm" to "yes")), completed)
+    }
+
+    @Test
+    fun `a back answer re-renders the previous step and then flows forward`() = runBlocking {
+        val r = router()
+        r.onCommand(chat, "hi", emptyList())
+        r.onText(chat, "Иван") // step 0 accepted -> on the confirm step
+
+        val back = r.onText(chat, BACK)
+        assertEquals("Как тебя зовут?", back.text, "back returns to the name step")
+
+        // Re-answering advances normally, with the new value.
+        val confirm = r.onText(chat, "Пётр")
+        assertEquals("Сохранить, Пётр? (да/нет)", confirm.text)
+    }
+
+    @Test
+    fun `a back at the first step just re-renders it`() = runBlocking {
+        val r = router()
+        r.onCommand(chat, "hi", emptyList())
+
+        val reply = r.onText(chat, BACK)
+        assertEquals("Как тебя зовут?", reply.text, "nothing before step 0; stay put")
     }
 
     @Test
@@ -185,7 +226,7 @@ class ConversationRouterTest {
                 Step("skipme", { "should not be asked" }, skipIf = { it["a"] == "skip" }),
                 Step("c", { "C?" }),
             ),
-            onComplete = { _, answers -> completed += answers; "done" },
+            onComplete = { _, answers -> completed += answers; OutgoingMessage("done") },
         )
         val r = ConversationRouter(
             listOf(object : FeatureModule { override val flows = listOf(flow) }),
@@ -213,10 +254,10 @@ class ConversationRouterTest {
                     Step(
                         key = "note",
                         prompt = { "Заметка для ${it["p"]}?" },
-                        keyboard = { listOf(AnswerButton("Пропустить", "-")) },
+                        keyboard = { listOf(listOf(AnswerButton("Пропустить", "-"))) },
                     ),
                 ),
-                onComplete = { key, answers -> completed += (answers + ("subject" to key.subjectId)); "готово ${key.subjectId}" },
+                onComplete = { key, answers -> completed += (answers + ("subject" to key.subjectId)); OutgoingMessage("готово ${key.subjectId}") },
             ),
         )
         override val callbacks = listOf(

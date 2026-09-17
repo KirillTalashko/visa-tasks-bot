@@ -1,22 +1,31 @@
 package com.talashko.tasks
 
 import com.talashko.tasks.feature.case.CaseModule
+import com.talashko.tasks.feature.case.ClientModule
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteCaseRepository
+import com.talashko.tasks.feature.case.adapter.persistence.SqliteClientRepository
+import com.talashko.tasks.feature.case.adapter.telegram.ClientView
+import com.talashko.tasks.feature.case.port.ClientRepository
 import com.talashko.tasks.feature.case.adapter.sheets.GoogleSheets
 import com.talashko.tasks.feature.case.adapter.telegram.CaseCallbacks
 import com.talashko.tasks.feature.case.adapter.telegram.CaseCommands
 import com.talashko.tasks.feature.case.adapter.telegram.CaseDocs
 import com.talashko.tasks.feature.case.adapter.telegram.CaseEdit
+import com.talashko.tasks.feature.case.adapter.telegram.CaseUnderClientFlow
 import com.talashko.tasks.feature.case.adapter.telegram.CaseView
 import com.talashko.tasks.feature.case.adapter.telegram.CheckpointFlow
-import com.talashko.tasks.feature.case.adapter.telegram.IntakeFlow
+import com.talashko.tasks.feature.case.adapter.telegram.PaymentActions
 import com.talashko.tasks.feature.case.adapter.telegram.RussianDate
 import com.talashko.tasks.feature.case.adapter.telegram.TelegramNotifier
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteDigestLog
 import com.talashko.tasks.feature.case.port.CaseRepository
 import com.talashko.tasks.feature.case.port.Notifier
+import com.talashko.tasks.feature.case.port.Spreadsheet
 import com.talashko.tasks.feature.case.usecase.ExportCases
+import com.talashko.tasks.feature.case.usecase.ExportClients
+import com.talashko.tasks.feature.case.usecase.ExportDashboard
 import com.talashko.tasks.feature.case.usecase.MorningDigest
+import com.talashko.tasks.feature.case.usecase.SheetExport
 import com.talashko.tasks.feature.case.usecase.TimedReminderDispatch
 import com.talashko.tasks.platform.FeatureModule
 import com.talashko.tasks.platform.conversation.ConversationCleanup
@@ -40,9 +49,9 @@ private val log = KotlinLogging.logger {}
  * Composition root: the one place where concrete implementations are chosen and
  * wired. Wiring stays explicit and readable - no DI framework at this size.
  *
- * Cases are created via /new, the checkpoint loop moves them forward on button
- * presses, and the morning digest delivers reminders once a day. New features
- * join here as one more module in the list.
+ * Cases are created under a client (the card's ➕ button), the checkpoint loop
+ * moves them forward on button presses, and the morning digest delivers reminders
+ * once a day. New features join here as one more module in the list.
  */
 fun main() {
     val config = Config.fromEnv()
@@ -74,17 +83,18 @@ fun main() {
 
     // --- feature: case ---------------------------------------------------
     val cases: CaseRepository = SqliteCaseRepository(database, clock)
+    // The client repo is shared by both modules: the checkpoint refreshes a
+    // client's last-contact date on close, so it is built before the case module.
+    val clientRepo: ClientRepository = SqliteClientRepository(database, clock)
     val dates = RussianDate(clock, config.displayZone)
     val view = CaseView(dates)
     val digest = MorningDigest(cases, SqliteDigestLog(database), notifier, clock, config.displayZone)
 
     // Optional Google Sheets backup export. A broken/misconfigured key must not
     // take the bot down, so a failed init just disables the export and logs it.
-    val exporter: ExportCases? = if (config.sheetsEnabled) {
-        runCatching {
-            val sheet = GoogleSheets(config.sheetsCredentialsFile!!, config.sheetId!!)
-            ExportCases(cases, sheet, config.displayZone)
-        }.getOrElse {
+    // One sheet client, two tabs: cases and clients.
+    val sheet: Spreadsheet? = if (config.sheetsEnabled) {
+        runCatching { GoogleSheets(config.sheetsCredentialsFile!!, config.sheetId!!) }.getOrElse {
             log.error(it) { "Google Sheets export is configured but failed to start — export disabled" }
             null
         }
@@ -94,20 +104,35 @@ fun main() {
         }
         null
     }
+    val sheetExport: SheetExport? = sheet?.let {
+        SheetExport(
+            ExportCases(cases, it, config.displayZone),
+            ExportClients(clientRepo, cases, it, clock, config.displayZone),
+            ExportDashboard(clientRepo, cases, it, clock, config.displayZone),
+        )
+    }
 
     val caseModule = CaseModule(
-        intake = IntakeFlow(cases, dates),
-        checkpoint = CheckpointFlow(cases, dates, clock),
+        checkpoint = CheckpointFlow(cases, clientRepo, dates, clock),
         callbacks = CaseCallbacks(cases, dates, view),
         commands = CaseCommands(cases, dates, view, clock),
         edit = CaseEdit(cases, view),
         docs = CaseDocs(cases, view),
+        payments = PaymentActions(cases, dates),
         digest = digest,
         timedDispatch = TimedReminderDispatch(cases, notifier, clock),
-        exporter = exporter,
+        sheetExport = sheetExport,
     )
 
-    val modules: List<FeatureModule> = listOf(caseModule)
+    // --- feature: client (person) ----------------------------------------
+    val clientModule = ClientModule(
+        clientRepo,
+        cases,
+        ClientView(dates),
+        CaseUnderClientFlow(clientRepo, cases, dates),
+    )
+
+    val modules: List<FeatureModule> = listOf(caseModule, clientModule)
 
     // --- platform --------------------------------------------------------
     val conversations = SqliteConversationStore(database)

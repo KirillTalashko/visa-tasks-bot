@@ -16,10 +16,24 @@ value class CaseId(val value: Long) {
  */
 data class Case(
     val id: CaseId,
+    /**
+     * The person this case belongs to. Nullable only for legacy cases created
+     * before clients existed; every case created from now on has one.
+     */
+    val clientId: ClientId?,
+    /** Human-readable case code, e.g. "UK-0264". Empty until assigned. */
+    val code: String,
+    /** Denormalized from the client at creation, so the digest/navigation that
+     * already speak in client names keep working without a join. */
     val clientName: String,
     val country: String,
+    /** "Visitor", "Schengen", "B1/B2"… */
+    val visaType: String,
     /** Free text on purpose: "декабрь 2026", "не известно". No logic reads it. */
     val tripDates: String,
+    /** Price and amount paid, in whole rubles. */
+    val cost: Int,
+    val paidAmount: Int,
     val paid: Boolean,
     val stage: String,
     /** Free text, same reasoning as [tripDates]. */
@@ -37,6 +51,7 @@ data class Case(
             "outcome=$outcome requires status=CLOSED, got $status"
         }
         require(clientName.isNotBlank()) { "clientName must not be blank" }
+        require(cost >= 0 && paidAmount >= 0) { "money must be non-negative: cost=$cost paid=$paidAmount" }
     }
 
     enum class Status { ACTIVE, CLOSED }
@@ -54,6 +69,12 @@ data class Case(
 data class CaseDraft(
     val clientName: String,
     val country: String,
+    /** The client this case is for. null keeps the legacy client-less path working. */
+    val clientId: ClientId? = null,
+    val code: String = "",
+    val visaType: String = "",
+    val cost: Int = 0,
+    val paidAmount: Int = 0,
     val tripDates: String = "",
     val paid: Boolean = false,
     val stage: String = "",
