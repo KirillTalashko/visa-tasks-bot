@@ -108,7 +108,7 @@ class ClientModule(
             free("comment", "Комментарий? («-»)"),
             confirm("confirm"),
         ),
-        onComplete = ::createClient,
+        onComplete = { key, answers -> OutgoingMessage(createClient(key, answers)) },
     )
 
     private suspend fun createClient(key: ConversationKey, a: Answers): String {

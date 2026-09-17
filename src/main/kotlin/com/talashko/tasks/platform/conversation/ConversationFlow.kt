@@ -1,5 +1,6 @@
 package com.talashko.tasks.platform.conversation
 
+import com.talashko.tasks.shared.OutgoingMessage
 import kotlin.time.Instant
 
 /** Everything a flow has collected so far: step key -> answer. */
@@ -66,7 +67,17 @@ class Step(
  */
 sealed interface StartResult {
     data class Proceed(val subjectId: String, val seed: Answers = emptyMap()) : StartResult
-    data class Abort(val message: String) : StartResult
+
+    /**
+     * Do not start the dialog; show [reply] instead. Usually a short refusal, but
+     * a command-triggered flow given an inline argument (`/case Иванов`) resolves
+     * it here and aborts with the finished card - so [reply] carries a full
+     * message, buttons and all. The String overload keeps the common "just text"
+     * refusal terse.
+     */
+    data class Abort(val reply: OutgoingMessage) : StartResult {
+        constructor(text: String) : this(OutgoingMessage(text))
+    }
 }
 
 /**
@@ -81,7 +92,7 @@ class ConversationFlow(
     val id: String,
     val trigger: Trigger,
     val steps: List<Step>,
-    val onComplete: suspend (ConversationKey, Answers) -> String,
+    val onComplete: suspend (ConversationKey, Answers) -> OutgoingMessage,
     val onStart: suspend (param: String) -> StartResult = { StartResult.Proceed(subjectId = "") },
     /** One line for the generated /help, for command-triggered flows. */
     val help: String = "",

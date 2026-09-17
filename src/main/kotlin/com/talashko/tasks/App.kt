@@ -14,7 +14,6 @@ import com.talashko.tasks.feature.case.adapter.telegram.CaseEdit
 import com.talashko.tasks.feature.case.adapter.telegram.CaseUnderClientFlow
 import com.talashko.tasks.feature.case.adapter.telegram.CaseView
 import com.talashko.tasks.feature.case.adapter.telegram.CheckpointFlow
-import com.talashko.tasks.feature.case.adapter.telegram.IntakeFlow
 import com.talashko.tasks.feature.case.adapter.telegram.RussianDate
 import com.talashko.tasks.feature.case.adapter.telegram.TelegramNotifier
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteDigestLog
@@ -49,9 +48,9 @@ private val log = KotlinLogging.logger {}
  * Composition root: the one place where concrete implementations are chosen and
  * wired. Wiring stays explicit and readable - no DI framework at this size.
  *
- * Cases are created via /new, the checkpoint loop moves them forward on button
- * presses, and the morning digest delivers reminders once a day. New features
- * join here as one more module in the list.
+ * Cases are created under a client (the card's ➕ button), the checkpoint loop
+ * moves them forward on button presses, and the morning digest delivers reminders
+ * once a day. New features join here as one more module in the list.
  */
 fun main() {
     val config = Config.fromEnv()
@@ -113,7 +112,6 @@ fun main() {
     }
 
     val caseModule = CaseModule(
-        intake = IntakeFlow(cases, dates),
         checkpoint = CheckpointFlow(cases, clientRepo, dates, clock),
         callbacks = CaseCallbacks(cases, dates, view),
         commands = CaseCommands(cases, dates, view, clock),

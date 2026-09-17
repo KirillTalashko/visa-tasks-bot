@@ -42,9 +42,7 @@ class CaseDocsTest {
     private val store = SqliteConversationStore(fixture.database)
     private val router = ConversationRouter(
         listOf(
-            CaseModule(
-                intake = IntakeFlow(cases, dates),
-                checkpoint = CheckpointFlow(cases, clients, dates, clock),
+            CaseModule(                checkpoint = CheckpointFlow(cases, clients, dates, clock),
                 callbacks = CaseCallbacks(cases, dates, view),
                 commands = CaseCommands(cases, dates, view, clock),
                 edit = CaseEdit(cases, view),

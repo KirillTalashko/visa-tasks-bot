@@ -66,7 +66,9 @@ class ConversationRouter(
             "cancel" -> return text(cancel(chatId))
             "help" -> return text(helpText())
         }
-        flowByCommand[name]?.let { return startFlow(chatId, it, param = "") }
+        // A command-triggered flow receives its inline argument as the param, so
+        // `/case Иванов` resolves at once while a bare `/case` opens the dialog.
+        flowByCommand[name]?.let { return startFlow(chatId, it, param = args.joinToString(" ").trim()) }
         simpleCommands[name]?.let { command ->
             return runCatching { command.handler(CommandContext(chatId, args)) }
                 .getOrElse {
@@ -86,7 +88,7 @@ class ConversationRouter(
         return when (val load = load(chatId, subject)) {
             is Load.Ready -> advance(load.flow, load.state, message)
             Load.Stale -> text("Диалог устарел и был отменён. /help — что я умею.")
-            Load.None -> text("Не понимаю. /help — что я умею, /new — новый кейс.")
+            Load.None -> text("Не понимаю. /help — что я умею, /client — клиент и кейс.")
         }
     }
 
@@ -129,7 +131,7 @@ class ConversationRouter(
             return text("Что-то пошло не так. Записал ошибку в лог.")
         }
         when (start) {
-            is StartResult.Abort -> return text(start.message)
+            is StartResult.Abort -> return start.reply
             is StartResult.Proceed -> {
                 val key = ConversationKey(chatId, start.subjectId)
                 val now = clock.now()
@@ -141,7 +143,7 @@ class ConversationRouter(
                 val firstIndex = nextRunnableStep(flow, from = 0, answers = start.seed)
                 if (firstIndex == null) {
                     deleteDialog(chatId, key)
-                    return text(complete(flow, key, start.seed))
+                    return complete(flow, key, start.seed)
                 }
                 store.save(ConversationState(key, flow.id, firstIndex, start.seed, now, now))
                 return render(flow.steps[firstIndex], start.seed, start.subjectId)
@@ -162,7 +164,7 @@ class ConversationRouter(
                 val nextIndex = nextRunnableStep(flow, from = state.stepIndex + 1, answers = answers)
                 if (nextIndex == null) {
                     deleteDialog(state.key.chatId, state.key)
-                    return text(complete(flow, state.key, answers))
+                    return complete(flow, state.key, answers)
                 }
                 store.save(state.copy(stepIndex = nextIndex, answers = answers, updatedAt = clock.now()))
                 render(flow.steps[nextIndex], answers, state.key.subjectId)
@@ -171,10 +173,10 @@ class ConversationRouter(
     }
 
     /** Deletes state before onComplete, so a throw there does not leave the dialog stuck open. */
-    private suspend fun complete(flow: ConversationFlow, key: ConversationKey, answers: Answers): String =
+    private suspend fun complete(flow: ConversationFlow, key: ConversationKey, answers: Answers): OutgoingMessage =
         runCatching { flow.onComplete(key, answers) }.getOrElse {
             log.error(it) { "onComplete of flow '${flow.id}' failed" }
-            "Не удалось сохранить. Ничего не создано, записал ошибку в лог."
+            text("Не удалось сохранить. Ничего не создано, записал ошибку в лог.")
         }
 
     private sealed interface Load {
