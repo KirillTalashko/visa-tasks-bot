@@ -48,6 +48,9 @@ interface CaseRepository {
 
     suspend fun findById(id: CaseId): Case?
 
+    /** Looks up by the human-readable code, e.g. "UK-0264"; null if none. Case-insensitive. */
+    suspend fun findByCode(code: String): Case?
+
     /** The case plus every action and document: what `/case` renders. */
     suspend fun card(id: CaseId): CaseCard?
 

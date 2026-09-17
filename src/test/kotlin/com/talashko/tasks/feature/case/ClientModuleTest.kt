@@ -230,6 +230,35 @@ class ClientModuleTest {
     }
 
     @Test
+    fun `dashes in the case intake collapse to empty and no documents`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Минималист"))
+        router.onCallback(chat, "case:new:${client.id.value}")
+        // country + action + reminder are the only required answers; the rest are «-».
+        val answers = listOf(
+            "US",                 // country code
+            "-",                  // visa_type
+            "-",                  // trip_dates
+            "-",                  // cost
+            "-",                  // paid_amount
+            "-",                  // submission_date
+            "-",                  // docs_received
+            "-",                  // docs_missing
+            "Заполнить анкету",   // next_action
+            "+3",                 // remind_at
+        )
+        for (a in answers) router.onText(chat, a)
+        router.onText(chat, "да")
+
+        val case = cases.casesOfClient(client.id).single()
+        assertEquals("US", case.country)
+        assertEquals("", case.visaType, "«-» collapses to empty")
+        assertEquals("", case.tripDates)
+        assertEquals("", case.submissionDate)
+        assertEquals(0, case.cost)
+        assertTrue(cases.card(case.id)!!.documents.isEmpty(), "«-» means no documents")
+    }
+
+    @Test
     fun `a new case for an unknown client aborts and creates nothing`(): Unit = runBlocking {
         val reply = router.onCallback(chat, "case:new:999")
         assertContains(reply.text, "устарела")

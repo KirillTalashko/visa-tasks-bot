@@ -12,13 +12,14 @@ import com.talashko.tasks.platform.conversation.ConversationKey
 import com.talashko.tasks.platform.conversation.StartResult
 import com.talashko.tasks.platform.conversation.Step
 import com.talashko.tasks.platform.conversation.Validation
+import com.talashko.tasks.shared.OutgoingMessage
 
 /**
  * The "new case under this client" questionnaire, started from the [➕ Новый кейс]
- * button on a client card (feature-case.md, the /client screens). It is the
- * client-aware sibling of [IntakeFlow]: the client is already known, so it never
- * asks for a name; instead it opens with the country code that forms the case's
- * human-readable id ("UK-0264").
+ * button on a client card (feature-case.md, the /client screens). It is the case
+ * intake, client-aware: the client is already known, so it never asks for a name;
+ * instead it opens with the country code that forms the case's human-readable id
+ * ("UK-0264"). It is the only case-creation path - there is no client-less intake.
  *
  * The client the case is for travels in the callback ("case:new:<clientId>") and
  * is resolved once, in [onStart] - a case can only be created under a client that
@@ -47,7 +48,7 @@ class CaseUnderClientFlow(
             reminder("remind_at", "Когда напомнить? («20.09», «20 сентября», «+3»). Со временем: «20.09 15:30»."),
             confirm("confirm"),
         ),
-        onComplete = ::create,
+        onComplete = { key, answers -> OutgoingMessage(create(key, answers)) },
     )
 
     // --- start ------------------------------------------------------------

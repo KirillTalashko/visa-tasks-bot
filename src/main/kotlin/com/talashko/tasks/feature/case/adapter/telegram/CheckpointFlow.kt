@@ -15,6 +15,7 @@ import com.talashko.tasks.platform.conversation.ConversationKey
 import com.talashko.tasks.platform.conversation.StartResult
 import com.talashko.tasks.platform.conversation.Step
 import com.talashko.tasks.platform.conversation.Validation
+import com.talashko.tasks.shared.OutgoingMessage
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -46,7 +47,7 @@ class CheckpointFlow(
         trigger = ConversationFlow.Trigger.ByCallback("act:done"),
         onStart = ::start,
         steps = listOf(nextActionStep(), remindStep(), outcomeStep(), closeConfirmStep()),
-        onComplete = ::finish,
+        onComplete = { key, answers -> OutgoingMessage(finish(key, answers)) },
     )
 
     private suspend fun start(param: String): StartResult {

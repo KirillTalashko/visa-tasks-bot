@@ -5,7 +5,6 @@ import com.talashko.tasks.feature.case.adapter.telegram.CaseCommands
 import com.talashko.tasks.feature.case.adapter.telegram.CaseDocs
 import com.talashko.tasks.feature.case.adapter.telegram.CaseEdit
 import com.talashko.tasks.feature.case.adapter.telegram.CheckpointFlow
-import com.talashko.tasks.feature.case.adapter.telegram.IntakeFlow
 import com.talashko.tasks.feature.case.usecase.MorningDigest
 import com.talashko.tasks.feature.case.usecase.SheetExport
 import com.talashko.tasks.feature.case.usecase.TimedReminderDispatch
@@ -30,7 +29,6 @@ private val log = KotlinLogging.logger {}
  * before. When set, it writes all three tabs (cases, clients, dashboard).
  */
 class CaseModule(
-    intake: IntakeFlow,
     checkpoint: CheckpointFlow,
     callbacks: CaseCallbacks,
     commands: CaseCommands,
@@ -41,11 +39,21 @@ class CaseModule(
     private val sheetExport: SheetExport?,
 ) : FeatureModule {
 
-    override val flows: List<ConversationFlow> = listOf(intake.flow(), checkpoint.flow(), edit.flow(), docs.flow())
+    // /case, /edit and /docs are find-flows: given a surname or code inline they
+    // resolve at once, and bare they ask for one - so a typed answer reaches the
+    // search instead of leaking into whatever dialog was last open.
+    override val flows: List<ConversationFlow> = listOf(
+        checkpoint.flow(),
+        commands.findFlow(),
+        edit.setFlow(),
+        edit.findFlow(),
+        docs.addFlow(),
+        docs.findFlow(),
+    )
 
     override val callbacks: List<CallbackHandler> = callbacks.handlers() + edit.callbacks() + docs.callbacks()
 
-    override val commands: List<Command> = commands.commands() + edit.command() + docs.command() + exportCommand()
+    override val commands: List<Command> = commands.commands() + exportCommand()
 
     override val jobs: List<ScheduledJob> = buildList {
         // The untimed (09:00) reminders arrive batched in one morning message;

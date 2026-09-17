@@ -125,6 +125,18 @@ class SqliteCaseRepository(
         conn.selectOne("SELECT $CASE_COLUMNS FROM cases WHERE id = ?", id.value) { it.toCase() }
     }
 
+    override suspend fun findByCode(code: String): Case? {
+        val wanted = code.trim()
+        if (wanted.isEmpty()) return null // an empty code column must never match a blank query
+        return db.read { conn ->
+            // Codes are generated uppercase ("UK-0264"); fold both sides so "uk-0264" also finds it.
+            conn.selectOne(
+                "SELECT $CASE_COLUMNS FROM cases WHERE code <> '' AND UPPER(code) = UPPER(?)",
+                wanted,
+            ) { it.toCase() }
+        }
+    }
+
     override suspend fun card(id: CaseId): CaseCard? = db.read { conn ->
         val case = conn.selectOne("SELECT $CASE_COLUMNS FROM cases WHERE id = ?", id.value) { it.toCase() }
             ?: return@read null
