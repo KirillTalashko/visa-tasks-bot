@@ -53,7 +53,7 @@ class ClientModule(
         val query = ctx.args.joinToString(" ").trim()
         if (query.isEmpty()) {
             return OutgoingMessage(
-                "Найти клиента: /client <фамилия>. Или заведи нового:",
+                "Найти клиента: /client <фамилия / № клиента (CL-000N)>. Или заведи нового:",
                 keyboard = listOf(listOf(Button("➕ Завести клиента", "client:new"))),
             )
         }
