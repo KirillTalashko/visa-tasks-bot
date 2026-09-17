@@ -2,6 +2,7 @@ package com.talashko.tasks.feature.case.usecase
 
 import com.talashko.tasks.feature.case.model.ActionWithClient
 import com.talashko.tasks.feature.case.port.CaseRepository
+import com.talashko.tasks.feature.case.reminderButtons
 import com.talashko.tasks.feature.case.port.Notifier
 import com.talashko.tasks.shared.Button
 import com.talashko.tasks.shared.OutgoingMessage
@@ -39,16 +40,12 @@ class TimedReminderDispatch(
     }
 
     private fun reminder(item: ActionWithClient): OutgoingMessage {
-        val actionId = item.action.id.value
         val caseId = item.caseId.value
         return OutgoingMessage(
             text = "⏰ ${item.clientName} (${item.country})\n${item.action.text}",
             keyboard = listOf(
-                listOf(
-                    Button("✅ Готово", "act:done:$actionId"),
-                    Button("⏰ Отложить", "act:snooze:$actionId"),
+                reminderButtons(item, normalDone = "Готово", normalSnooze = "Отложить") +
                     Button("📁 Кейс", "case:open:$caseId"),
-                ),
             ),
         )
     }

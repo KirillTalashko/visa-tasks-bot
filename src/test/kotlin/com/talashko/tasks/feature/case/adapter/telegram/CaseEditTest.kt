@@ -41,11 +41,13 @@ class CaseEditTest {
     private val store = SqliteConversationStore(fixture.database)
     private val router = ConversationRouter(
         listOf(
-            CaseModule(                checkpoint = CheckpointFlow(cases, clients, dates, clock),
+            CaseModule(
+                checkpoint = CheckpointFlow(cases, clients, dates, clock),
                 callbacks = CaseCallbacks(cases, dates, view),
                 commands = CaseCommands(cases, dates, view, clock),
                 edit = CaseEdit(cases, view),
                 docs = CaseDocs(cases, view),
+                payments = PaymentActions(cases, dates),
                 digest = MorningDigest(cases, SqliteDigestLog(fixture.database), FakeNotifier(), clock, zone),
                 timedDispatch = TimedReminderDispatch(cases, FakeNotifier(), clock),
                 sheetExport = null,

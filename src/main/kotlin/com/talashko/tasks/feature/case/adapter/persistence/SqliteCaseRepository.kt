@@ -274,6 +274,32 @@ class SqliteCaseRepository(
         conn.selectOne("SELECT $ACTION_COLUMNS FROM actions WHERE id = ?", id.value) { it.toAction() }
     }
 
+    override suspend fun receivePayment(actionId: ActionId, amount: Int): Boolean = db.transaction { conn ->
+        val now = clock.now().toStoredPrecision()
+        // Guard on PENDING: a reminder answered twice records the money once (the
+        // action stays PENDING and keeps firing until this succeeds).
+        val marked = conn.update(
+            "UPDATE actions SET status = 'DONE', completed_at = ? WHERE id = ? AND status = 'PENDING'",
+            now, actionId.value,
+        ) > 0
+        if (!marked) return@transaction false
+
+        val caseId = conn.selectOne("SELECT case_id FROM actions WHERE id = ?", actionId.value) { it.getLong("case_id") }
+            ?: return@transaction false
+        val case = conn.selectOne("SELECT $CASE_COLUMNS FROM cases WHERE id = ?", caseId) { it.toCase() }
+            ?: return@transaction false
+
+        // Add the received amount; upgrade "paid" once the cost is covered (never
+        // downgrade). A zero/unknown cost cannot be "covered", so paid is unchanged.
+        val newPaid = case.paidAmount + amount
+        val paid = case.paid || (case.cost > 0 && newPaid >= case.cost)
+        conn.update(
+            "UPDATE cases SET paid_amount = ?, paid = ?, updated_at = ? WHERE id = ?",
+            newPaid, paid, now, caseId,
+        )
+        true
+    }
+
     override suspend fun findDue(now: Instant, limit: Int): List<ActionWithClient> = db.read { conn ->
         // The WHERE repeats the partial index predicate (status = 'PENDING'),
         // which is what lets the planner use idx_actions_pending.
@@ -393,10 +419,10 @@ class SqliteCaseRepository(
         val remindAt = draft.remindAt.toStoredPrecision()
         val id = insertReturningId(
             """
-            INSERT INTO actions(case_id, text, remind_at, timed, created_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO actions(case_id, text, remind_at, timed, is_payment, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """.trimIndent(),
-            caseId.value, draft.text.trim(), remindAt, draft.timed, now,
+            caseId.value, draft.text.trim(), remindAt, draft.timed, draft.isPayment, now,
         )
         return Action(
             id = ActionId(id),
@@ -404,6 +430,7 @@ class SqliteCaseRepository(
             text = draft.text.trim(),
             remindAt = remindAt,
             timed = draft.timed,
+            isPayment = draft.isPayment,
             status = Action.Status.PENDING,
             notifiedAt = null,
             completedAt = null,
@@ -450,13 +477,13 @@ class SqliteCaseRepository(
                 "paid, stage, submission_date, status, outcome, created_at, updated_at"
 
         const val ACTION_COLUMNS =
-            "id, case_id, text, remind_at, timed, status, notified_at, completed_at, created_at"
+            "id, case_id, text, remind_at, timed, is_payment, status, notified_at, completed_at, created_at"
 
         /** Aliased, because actions and cases both have id/status/created_at. */
         const val JOINED_COLUMNS =
             "a.id AS a_id, a.case_id AS a_case_id, a.text AS a_text, a.remind_at AS a_remind_at, " +
-                "a.timed AS a_timed, a.status AS a_status, a.notified_at AS a_notified_at, " +
-                "a.completed_at AS a_completed_at, a.created_at AS a_created_at, " +
+                "a.timed AS a_timed, a.is_payment AS a_is_payment, a.status AS a_status, " +
+                "a.notified_at AS a_notified_at, a.completed_at AS a_completed_at, a.created_at AS a_created_at, " +
                 "c.client_name AS c_client_name, c.country AS c_country"
 
         fun ResultSet.toCase(): Case {
@@ -490,6 +517,7 @@ class SqliteCaseRepository(
             text = getString("text"),
             remindAt = getInstant("remind_at"),
             timed = getBoolean0or1("timed"),
+            isPayment = getBoolean0or1("is_payment"),
             status = Action.Status.valueOf(getString("status")),
             notifiedAt = getInstantOrNull("notified_at"),
             completedAt = getInstantOrNull("completed_at"),
@@ -503,6 +531,7 @@ class SqliteCaseRepository(
                 text = getString("a_text"),
                 remindAt = getInstant("a_remind_at"),
                 timed = getBoolean0or1("a_timed"),
+                isPayment = getBoolean0or1("a_is_payment"),
                 status = Action.Status.valueOf(getString("a_status")),
                 notifiedAt = getInstantOrNull("a_notified_at"),
                 completedAt = getInstantOrNull("a_completed_at"),

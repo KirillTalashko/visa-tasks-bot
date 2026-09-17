@@ -100,6 +100,15 @@ interface CaseRepository {
     /** Appends the next step of the chain and touches the case's updated_at. */
     suspend fun addAction(caseId: CaseId, draft: ActionDraft): Action
 
+    /**
+     * Records a payment against the action's case: marks the action DONE and adds
+     * [amount] to the case's paid_amount, marking it fully paid once the cost is
+     * covered. Atomic and idempotent - it applies ONLY while the action is still
+     * PENDING, so a reminder answered twice records the money once. Returns false
+     * if the action was already closed (nothing recorded).
+     */
+    suspend fun receivePayment(actionId: ActionId, amount: Int): Boolean
+
     suspend fun findAction(id: ActionId): Action?
 
     /**

@@ -5,6 +5,7 @@ import com.talashko.tasks.feature.case.model.ActionWithClient
 import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.CaseCard
 import com.talashko.tasks.feature.case.model.Document
+import com.talashko.tasks.feature.case.reminderButtons
 import com.talashko.tasks.shared.Button
 import com.talashko.tasks.shared.OutgoingMessage
 import kotlin.time.Instant
@@ -36,9 +37,8 @@ class CaseView(private val dates: RussianDate) {
             }
         }
         val keyboard = items.map { item ->
-            val id = item.action.id.value
             val who = shortName(item.clientName)
-            listOf(Button("✅ $who", "act:done:$id"), Button("⏰ $who", "act:snooze:$id"))
+            reminderButtons(item, normalDone = who, normalSnooze = who)
         }
         return OutgoingMessage(text, keyboard)
     }

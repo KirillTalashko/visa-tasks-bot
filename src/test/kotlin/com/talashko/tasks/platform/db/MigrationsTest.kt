@@ -40,6 +40,7 @@ class MigrationsTest {
                     2 to "V2__conversations.sql",
                     3 to "V3__action_time.sql",
                     4 to "V4__clients.sql",
+                    5 to "V5__action_is_payment.sql",
                 ),
                 versions,
             )

@@ -39,6 +39,29 @@ class SqliteCaseRepositoryTest {
     fun tearDown() = fixture.close()
 
     @Test
+    fun `receivePayment adds to paid, upgrades paid, and applies only once`(): Unit = runBlocking {
+        val case = repository.create(
+            CaseDraft(
+                clientName = "Иван",
+                country = "UK",
+                cost = 40000,
+                initialActions = listOf(ActionDraft("оплата", TEST_NOW, isPayment = true)),
+            ),
+        )
+        val actionId = repository.card(case.id)!!.actions.single().id
+
+        // A partial payment accumulates but does not mark the case paid.
+        assertTrue(repository.receivePayment(actionId, 15000))
+        repository.findById(case.id)!!.let {
+            assertEquals(15000, it.paidAmount)
+            assertFalse(it.paid)
+        }
+        // The action is DONE now, so a repeat records nothing (idempotency guard).
+        assertFalse(repository.receivePayment(actionId, 15000), "a closed action takes no more money")
+        assertEquals(15000, repository.findById(case.id)!!.paidAmount, "no double count")
+    }
+
+    @Test
     fun `a case round-trips its client link and money fields`(): Unit = runBlocking {
         val client = clients.create(ClientDraft(fullName = "Анна Иванова"))
         val case = repository.create(

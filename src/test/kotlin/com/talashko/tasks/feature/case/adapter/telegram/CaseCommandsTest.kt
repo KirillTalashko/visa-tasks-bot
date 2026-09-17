@@ -140,6 +140,27 @@ class CaseCommandsTest {
     }
 
     @Test
+    fun `today shows a payment reminder with the got and snooze buttons`(): Unit = runBlocking {
+        val caseId = cases.create(
+            CaseDraft(
+                clientName = "Иван Петров",
+                country = "UK",
+                initialActions = listOf(ActionDraft("уточнить оплату", TEST_NOW, isPayment = true)),
+            ),
+        ).id
+        val actionId = actionOf(caseId)
+
+        val reply = run("today")
+        assertContains(reply.text, "уточнить оплату")
+        // A payment reminder gets 💰 Получил / ⏰ Отложить, not the usual ✅/⏰.
+        assertEquals(
+            listOf("pay:got:${actionId.value}", "pay:snooze:${actionId.value}"),
+            reply.keyboard.single().map { it.callbackData },
+        )
+        assertEquals("💰 Получил", reply.keyboard.single().first().label)
+    }
+
+    @Test
     fun `today is empty when nothing is due`(): Unit = runBlocking {
         newCase("Анна Позже", "Литва", TEST_NOW + 3.days)
 

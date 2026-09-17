@@ -223,7 +223,10 @@ class CheckpointFlow(
                 // digest even though the case is closed (visa done; money owed).
                 val payLater = a["close_confirm"] == PAY_LATER
                 if (payLater) {
-                    cases.addAction(caseId, ActionDraft("получить оплату", dates.reminderInDays(PAYMENT_REMIND_DAYS)))
+                    cases.addAction(
+                        caseId,
+                        ActionDraft("получить оплату", dates.reminderInDays(PAYMENT_REMIND_DAYS), isPayment = true),
+                    )
                 }
 
                 buildString {
