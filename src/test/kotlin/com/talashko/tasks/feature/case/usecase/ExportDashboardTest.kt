@@ -126,6 +126,6 @@ class ExportDashboardTest {
     }
 
     private companion object {
-        const val TAB = "dashboard"
+        const val TAB = "Dashboard"
     }
 }

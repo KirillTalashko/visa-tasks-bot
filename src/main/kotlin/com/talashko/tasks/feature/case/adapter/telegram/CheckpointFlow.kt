@@ -10,6 +10,7 @@ import com.talashko.tasks.feature.case.port.CaseRepository
 import com.talashko.tasks.feature.case.port.ClientRepository
 import com.talashko.tasks.platform.conversation.AnswerButton
 import com.talashko.tasks.platform.conversation.Answers
+import com.talashko.tasks.platform.conversation.BACK
 import com.talashko.tasks.platform.conversation.ConversationFlow
 import com.talashko.tasks.platform.conversation.ConversationKey
 import com.talashko.tasks.platform.conversation.StartResult
@@ -133,7 +134,15 @@ class CheckpointFlow(
         key = "outcome",
         skipIf = { it["next_action"] != CLOSE },
         prompt = { "Результат по кейсу?" },
-        keyboard = { listOf(AnswerButton("✅ Дали", APPROVED), AnswerButton("❌ Отказ", REFUSED)) },
+        // ↩️ Отмена rewinds to "что дальше?" - a mis-tapped "Кейс завершён" is undone
+        // and the checkpoint loop continues instead of closing.
+        keyboard = {
+            listOf(
+                AnswerButton("✅ Дали", APPROVED),
+                AnswerButton("❌ Отказ", REFUSED),
+                AnswerButton("↩️ Отмена", BACK),
+            )
+        },
         validate = { input ->
             when (input.trim()) {
                 APPROVED -> Validation.Accept(APPROVED)
@@ -166,6 +175,7 @@ class CheckpointFlow(
             buildList {
                 if (a["paid"] != "true") add(AnswerButton("💰 Оплата потом — напомню", PAY_LATER))
                 add(AnswerButton("Закрыть как есть", CLOSE_ASIS))
+                add(AnswerButton("↩️ Отмена", BACK)) // rewinds to the outcome choice
             }
         },
         validate = { input ->

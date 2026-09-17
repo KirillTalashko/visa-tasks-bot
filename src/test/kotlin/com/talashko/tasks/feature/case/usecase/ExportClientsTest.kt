@@ -193,6 +193,6 @@ class ExportClientsTest {
     }
 
     private companion object {
-        const val TAB = "Клиенты"
+        const val TAB = "Clients"
     }
 }

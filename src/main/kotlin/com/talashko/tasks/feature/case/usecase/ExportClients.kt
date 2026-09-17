@@ -89,7 +89,7 @@ class ExportClients(
     private fun iso(d: LocalDate): String = "%04d-%02d-%02d".format(d.year, d.month.number, d.day)
 
     private companion object {
-        const val TAB = "Клиенты"
+        const val TAB = "Clients"
 
         val HEADER = listOf(
             "Код", "ФИО", "Категория", "Последнее обращение", "Дней без контакта",
