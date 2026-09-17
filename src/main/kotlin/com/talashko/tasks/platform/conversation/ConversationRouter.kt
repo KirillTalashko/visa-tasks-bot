@@ -152,6 +152,16 @@ class ConversationRouter(
     }
 
     private suspend fun advance(flow: ConversationFlow, state: ConversationState, input: String): OutgoingMessage {
+        // A "back" button is not an answer: rewind to the previous runnable step and
+        // re-render it, so the operator can take back an outcome/close choice. The
+        // kept answers are harmless - the step they return to overwrites its own.
+        if (input == BACK) {
+            val prev = previousRunnableStep(flow, before = state.stepIndex, answers = state.answers)
+                ?: return render(flow.steps[state.stepIndex], state.answers, state.key.subjectId)
+            store.save(state.copy(stepIndex = prev, updatedAt = clock.now()))
+            return render(flow.steps[prev], state.answers, state.key.subjectId)
+        }
+
         val step = flow.steps[state.stepIndex]
         return when (val result = step.validate(input)) {
             is Validation.Reject -> text(result.message) // stay on the step; nothing saved
@@ -253,6 +263,16 @@ class ConversationRouter(
         while (i < flow.steps.size) {
             if (!flow.steps[i].skipIf(answers)) return i
             i++
+        }
+        return null
+    }
+
+    /** The nearest runnable step before [before], or null if there is none (at the start). */
+    private fun previousRunnableStep(flow: ConversationFlow, before: Int, answers: Answers): Int? {
+        var i = before - 1
+        while (i >= 0) {
+            if (!flow.steps[i].skipIf(answers)) return i
+            i--
         }
         return null
     }

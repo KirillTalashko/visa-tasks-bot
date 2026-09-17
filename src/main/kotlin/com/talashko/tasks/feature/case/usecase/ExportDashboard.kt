@@ -129,6 +129,6 @@ class ExportDashboard(
         "%04d-%02d-%02d %02d:%02d".format(t.year, t.month.number, t.day, t.hour, t.minute)
 
     private companion object {
-        const val TAB = "dashboard"
+        const val TAB = "Dashboard"
     }
 }

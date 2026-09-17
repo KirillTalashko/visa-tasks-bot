@@ -107,6 +107,29 @@ class ConversationRouterTest {
     }
 
     @Test
+    fun `a back answer re-renders the previous step and then flows forward`() = runBlocking {
+        val r = router()
+        r.onCommand(chat, "hi", emptyList())
+        r.onText(chat, "Иван") // step 0 accepted -> on the confirm step
+
+        val back = r.onText(chat, BACK)
+        assertEquals("Как тебя зовут?", back.text, "back returns to the name step")
+
+        // Re-answering advances normally, with the new value.
+        val confirm = r.onText(chat, "Пётр")
+        assertEquals("Сохранить, Пётр? (да/нет)", confirm.text)
+    }
+
+    @Test
+    fun `a back at the first step just re-renders it`() = runBlocking {
+        val r = router()
+        r.onCommand(chat, "hi", emptyList())
+
+        val reply = r.onText(chat, BACK)
+        assertEquals("Как тебя зовут?", reply.text, "nothing before step 0; stay put")
+    }
+
+    @Test
     fun `a cancel from a confirmation step aborts without calling onComplete`() = runBlocking {
         val r = router()
         r.onCommand(chat, "hi", emptyList())

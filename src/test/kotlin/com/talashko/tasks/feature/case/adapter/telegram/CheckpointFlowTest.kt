@@ -144,6 +144,48 @@ class CheckpointFlowTest {
     }
 
     @Test
+    fun `cancel at the outcome step rewinds to the checkpoint loop`() = runBlocking {
+        val (caseId, action) = aCase()
+
+        router.onCallback(chat, "act:done:${action.id.value}")
+        router.onCallback(chat, "flow:act:${action.id.value}=__close__")
+        val back = router.onCallback(chat, "flow:act:${action.id.value}=__back__")
+
+        // Back to "что дальше?", the case still open (the mis-tap is undone).
+        assertContains(back.text, "что дальше")
+        assertEquals(Case.Status.ACTIVE, cases.card(caseId)!!.case.status)
+
+        // The loop continues: a typed action grows the case instead of closing it.
+        router.onText(chat, "позвонить в посольство")
+        router.onText(chat, "+3")
+        val pending = cases.card(caseId)!!.actions.filter { it.status == Action.Status.PENDING }
+        assertEquals(listOf("позвонить в посольство"), pending.map { it.text })
+        assertEquals(Case.Status.ACTIVE, cases.card(caseId)!!.case.status)
+    }
+
+    @Test
+    fun `cancel at the close-confirm rewinds to the outcome choice`() = runBlocking {
+        val case = cases.create(
+            CaseDraft(
+                clientName = "Олег Н.",
+                country = "Литва",
+                paid = false, // unpaid -> the close-confirmation appears
+                initialActions = listOf(ActionDraft("заполнить лк", TEST_NOW)),
+            ),
+        )
+        val action = cases.card(case.id)!!.actions.single()
+
+        router.onCallback(chat, "act:done:${action.id.value}")
+        router.onCallback(chat, "flow:act:${action.id.value}=__close__")
+        val confirm = router.onCallback(chat, "flow:act:${action.id.value}=approved")
+        assertContains(confirm.text, "не оплачен")
+
+        val back = router.onCallback(chat, "flow:act:${action.id.value}=__back__")
+        assertContains(back.text, "Результат")
+        assertEquals(Case.Status.ACTIVE, cases.card(case.id)!!.case.status, "still open after cancel")
+    }
+
+    @Test
     fun `closing a client-linked case stamps the client last-contact date`() = runBlocking {
         val client = clients.create(ClientDraft(fullName = "Мария Клиентова"))
         val case = cases.create(
@@ -252,9 +294,11 @@ class CheckpointFlowTest {
         val confirm = router.onCallback(chat, "flow:act:${action.id.value}=approved")
         assertContains(confirm.text, "Не отмечены документы")
         assertContains(confirm.text, "справка из банка")
-        // A paid case offers no payment option - only the acknowledgement button.
-        assertEquals(1, confirm.keyboard.single().size)
-        assertEquals("flow:act:${action.id.value}=__close_asis__", confirm.keyboard.single().single().callbackData)
+        // A paid case offers no payment option - the acknowledgement plus a cancel.
+        assertEquals(
+            listOf("flow:act:${action.id.value}=__close_asis__", "flow:act:${action.id.value}=__back__"),
+            confirm.keyboard.single().map { it.callbackData },
+        )
 
         router.onCallback(chat, "flow:act:${action.id.value}=__close_asis__")
         val card = cases.card(case.id)!!

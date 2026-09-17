@@ -7,6 +7,14 @@ import kotlin.time.Instant
 typealias Answers = Map<String, String>
 
 /**
+ * The reserved answer value of a "go back one step" button. A step offers it as an
+ * [AnswerButton]'s value; the router intercepts it before validation and re-renders
+ * the previous runnable step, so an outcome/close choice can be taken back and the
+ * checkpoint loop continued. Chosen to match the other `__x__` sentinels.
+ */
+const val BACK = "__back__"
+
+/**
  * Identifies one dialog. The subject is what the dialog is about ("case:42") so
  * that several dialogs can be open in one chat at once; the intake questionnaire
  * has no subject yet and uses the empty string.
