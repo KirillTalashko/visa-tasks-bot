@@ -102,16 +102,17 @@ class ClientViewTest {
     }
 
     @Test
-    fun `card carries a new-case button addressed to this client`(): Unit = runBlocking {
+    fun `card carries new-case and edit buttons addressed to this client`(): Unit = runBlocking {
         val client = clients.create(ClientDraft(fullName = "Анна Иванова"))
 
         val message = view.card(client, cases.casesOfClient(client.id))
 
-        // The card text is what cardText produces; the button is what turns it into a card.
+        // The card text is what cardText produces; the buttons turn it into a card.
         assertContains(message.text, "📇 Анна Иванова (CL-0001)")
-        val button = message.keyboard.single().single()
-        assertEquals("➕ Новый кейс", button.label)
-        assertEquals("case:new:${client.id.value}", button.callbackData)
+        val row = message.keyboard.single()
+        assertEquals("case:new:${client.id.value}", row[0].callbackData)
+        assertEquals("✏️ Редактировать", row[1].label)
+        assertEquals("client:edit:${client.id.value}", row[1].callbackData)
     }
 
     @Test

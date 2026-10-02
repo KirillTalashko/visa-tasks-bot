@@ -15,12 +15,36 @@ import com.talashko.tasks.shared.OutgoingMessage
  */
 class ClientView(private val dates: RussianDate) {
 
-    /** The card with its [➕ Новый кейс] button - what /client shows. */
+    /** The card with its [➕ Новый кейс] and [✏️ Редактировать] buttons - what /client shows. */
     fun card(client: Client, cases: List<Case>): OutgoingMessage =
         OutgoingMessage(
             cardText(client, cases),
-            keyboard = listOf(listOf(Button("➕ Новый кейс", "case:new:${client.id.value}"))),
+            keyboard = listOf(
+                listOf(
+                    Button("➕ Новый кейс", "case:new:${client.id.value}"),
+                    Button("✏️ Редактировать", "client:edit:${client.id.value}"),
+                ),
+            ),
         )
+
+    /**
+     * The edit menu: every editable field with its current value, and a button per
+     * field that opens the one-step value dialog. [note] carries a confirmation line
+     * after a successful change. Fields come from [CLIENT_FIELDS], so the menu and
+     * the flow can never disagree on what is editable.
+     */
+    fun editMenu(client: Client, note: String = ""): OutgoingMessage {
+        val text = buildString {
+            if (note.isNotBlank()) appendLine(note).appendLine()
+            appendLine("✏️ Правка: ${clip(client.fullName)} (${client.code})")
+            CLIENT_FIELDS.forEach { appendLine("${it.label}: ${clip(it.value(client)).ifBlank { "—" }}") }
+            append("\nНажми поле, чтобы изменить.")
+        }
+        val rows = CLIENT_FIELDS
+            .map { Button("✏️ ${it.label}", "client:set:${it.key}:${client.id.value}") }
+            .chunked(2)
+        return OutgoingMessage(text, rows)
+    }
 
     /** Just the text of the card - used where a button cannot go (an intake confirmation). */
     fun cardText(client: Client, cases: List<Case>): String = buildString {
