@@ -43,6 +43,24 @@ class SqliteClientRepositoryTest {
     }
 
     @Test
+    fun `setField updates a whitelisted column, moves the name index, refuses the rest`(): Unit = runBlocking {
+        val c = clients.create(ClientDraft(fullName = "Анна Иванова", phone = "+7"))
+
+        assertTrue(clients.setField(c.id, "phone", "+7 999"))
+        assertEquals("+7 999", clients.findById(c.id)!!.phone)
+
+        // full_name moves full_name_lc with it, and cannot be blanked.
+        assertTrue(clients.setField(c.id, "full_name", "Анна Петрова"))
+        assertTrue(clients.search("петрова").any { it.id == c.id }, "search follows the rename")
+        assertFalse(clients.setField(c.id, "full_name", "   "), "name cannot be blanked")
+
+        // Non-editable columns and injection attempts are refused (the whitelist).
+        assertFalse(clients.setField(c.id, "code", "HACK"))
+        assertFalse(clients.setField(c.id, "id = 1; DROP TABLE clients", "x"))
+        assertEquals("Анна Петрова", clients.findById(c.id)!!.fullName, "refused writes changed nothing")
+    }
+
+    @Test
     fun `findByCode tolerates a missing hyphen, case and spaces`(): Unit = runBlocking {
         clients.create(ClientDraft(fullName = "Анна")) // -> CL-0001
         for (q in listOf("CL-0001", "cl0001", "CL0001", "cl-0001", " cl 0001 ")) {

@@ -197,6 +197,15 @@ class SqliteCaseRepository(
         ) > 0
     }
 
+    override suspend fun setClientName(clientId: ClientId, name: String): Int = db.transaction { conn ->
+        // client_name_lc must move with it (folded in Kotlin - SQLite lower() is ASCII-only),
+        // or case search by the new surname would miss these cases.
+        conn.update(
+            "UPDATE cases SET client_name = ?, client_name_lc = ?, updated_at = ? WHERE client_id = ?",
+            name, name.lowercase(), clock.now(), clientId.value,
+        )
+    }
+
     override suspend fun setStage(id: CaseId, stage: String): Boolean = db.transaction { conn ->
         conn.update(
             "UPDATE cases SET stage = ?, updated_at = ? WHERE id = ?",

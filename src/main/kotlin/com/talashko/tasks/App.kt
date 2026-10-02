@@ -4,6 +4,7 @@ import com.talashko.tasks.feature.case.CaseModule
 import com.talashko.tasks.feature.case.ClientModule
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteCaseRepository
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteClientRepository
+import com.talashko.tasks.feature.case.adapter.telegram.ClientEdit
 import com.talashko.tasks.feature.case.adapter.telegram.ClientView
 import com.talashko.tasks.feature.case.port.ClientRepository
 import com.talashko.tasks.feature.case.adapter.sheets.GoogleSheets
@@ -125,11 +126,13 @@ fun main() {
     )
 
     // --- feature: client (person) ----------------------------------------
+    val clientView = ClientView(dates)
     val clientModule = ClientModule(
         clientRepo,
         cases,
-        ClientView(dates),
+        clientView,
         CaseUnderClientFlow(clientRepo, cases, dates),
+        ClientEdit(clientRepo, cases, clientView),
     )
 
     val modules: List<FeatureModule> = listOf(caseModule, clientModule)

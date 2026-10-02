@@ -41,4 +41,13 @@ interface ClientRepository {
      * if no such client exists.
      */
     suspend fun setLastContactDate(id: ClientId, date: String): Boolean
+
+    /**
+     * Fixes one field of an already-created client (the edit menu). [field] is the
+     * column name and is whitelisted by the implementation - id/code/created_at are
+     * not editable. `full_name` is trimmed and cannot be blanked (it is required);
+     * the rest take [value] as-is. Returns false if the client is missing, the field
+     * is not editable, or full_name would become blank.
+     */
+    suspend fun setField(id: ClientId, field: String, value: String): Boolean
 }
