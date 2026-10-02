@@ -136,6 +136,25 @@ class SqliteClientRepository(
         ) > 0
     }
 
+    override suspend fun setField(id: ClientId, field: String, value: String): Boolean = db.transaction { conn ->
+        val now = clock.now().toStoredPrecision()
+        when {
+            field == "full_name" -> {
+                val name = value.trim()
+                if (name.isEmpty()) return@transaction false // name is required - cannot be cleared
+                // full_name_lc must move with it, or Cyrillic search would go stale.
+                conn.update(
+                    "UPDATE clients SET full_name = ?, full_name_lc = ?, updated_at = ? WHERE id = ?",
+                    name, name.lowercase(), now, id.value,
+                ) > 0
+            }
+            // The whitelist is the injection guard: only these column names reach the SQL.
+            field in EDITABLE_FIELDS ->
+                conn.update("UPDATE clients SET $field = ?, updated_at = ? WHERE id = ?", value, now, id.value) > 0
+            else -> false
+        }
+    }
+
     private companion object {
         const val CLIENT_COLUMNS =
             "id, code, full_name, telegram, phone, email, citizenship, residence, " +
@@ -143,6 +162,12 @@ class SqliteClientRepository(
                 "comment, created_at, updated_at"
 
         fun codeFor(id: Long): String = "CL-%04d".format(id)
+
+        /** Columns the edit menu may change (full_name is handled separately; id/code/dates are not). */
+        val EDITABLE_FIELDS = setOf(
+            "telegram", "phone", "email", "citizenship", "residence", "birth_date",
+            "first_contact_date", "last_contact_date", "source", "referred_by", "family_id", "comment",
+        )
 
         /** The digits of a "FAM-0007" code. */
         val FAM_NUMBER = Regex("""\d+""")

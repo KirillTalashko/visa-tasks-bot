@@ -43,7 +43,9 @@ class ExportCases(
         val open = card.actions
             .filter { it.status == Action.Status.PENDING }
             .joinToString("; ") { "${it.text} (${date(it.remindAt)})" }
-        val docs = card.documents.joinToString("; ") { "${if (it.received) "✅" else "⬜"} ${it.name}" }
+        // One document per line inside the cell (the sheet renders "\n" as a line
+        // break), so the operator scans the checklist vertically, not in a run-on row.
+        val docs = card.documents.joinToString("\n") { "${if (it.received) "✅" else "⬜"} ${it.name}" }
         return listOf(
             // The human-readable code (UK-0264) is what the operator uses (/case,
             // the client card); the internal numeric id is shown nowhere. A legacy

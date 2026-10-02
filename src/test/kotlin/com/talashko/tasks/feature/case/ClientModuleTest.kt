@@ -6,8 +6,10 @@ import com.talashko.tasks.TestDatabase
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteCaseRepository
 import com.talashko.tasks.feature.case.adapter.persistence.SqliteClientRepository
 import com.talashko.tasks.feature.case.adapter.telegram.CaseUnderClientFlow
+import com.talashko.tasks.feature.case.adapter.telegram.ClientEdit
 import com.talashko.tasks.feature.case.adapter.telegram.ClientView
 import com.talashko.tasks.feature.case.adapter.telegram.RussianDate
+import com.talashko.tasks.feature.case.model.CaseDraft
 import com.talashko.tasks.feature.case.model.ClientDraft
 import com.talashko.tasks.feature.case.port.CaseRepository
 import com.talashko.tasks.feature.case.port.ClientRepository
@@ -35,7 +37,7 @@ class ClientModuleTest {
     private val view = ClientView(dates)
     private val store = SqliteConversationStore(fixture.database)
     private val modules: List<FeatureModule> =
-        listOf(ClientModule(clients, cases, view, CaseUnderClientFlow(clients, cases, dates)))
+        listOf(ClientModule(clients, cases, view, CaseUnderClientFlow(clients, cases, dates), ClientEdit(clients, cases, view)))
     private val router = ConversationRouter(modules, store, clock)
 
     private val chat = 42L
@@ -191,6 +193,103 @@ class ClientModuleTest {
         val reply = router.onText(chat, "нет")
         assertContains(reply.text, "Отменено")
         assertTrue(clients.listAll().isEmpty(), "a declined intake must create no client")
+    }
+
+    // --- editing a client (the ✏️ Редактировать button) --------------------
+
+    @Test
+    fun `editing a client field from the card updates it and re-shows the menu`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Иван Петров", phone = "+7 900"))
+
+        val menu = router.onCallback(chat, "client:edit:${client.id.value}")
+        assertContains(menu.text, "✏️ Правка: Иван Петров")
+
+        val prompt = router.onCallback(chat, "client:set:phone:${client.id.value}")
+        assertContains(prompt.text, "Телефон")
+
+        val done = router.onText(chat, "+7 999 000 11 22")
+        assertContains(done.text, "Обновил")
+        assertContains(done.text, "✏️ Правка") // the edit menu is shown again
+        assertEquals("+7 999 000 11 22", clients.findById(client.id)!!.phone)
+    }
+
+    @Test
+    fun `editing the full name also moves the search index`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Иван Петров"))
+        router.onCallback(chat, "client:set:full_name:${client.id.value}")
+        router.onText(chat, "Иван Сидоров")
+
+        assertEquals("Иван Сидоров", clients.findById(client.id)!!.fullName)
+        assertTrue(clients.search("сидоров").any { it.id == client.id }, "search follows the renamed client")
+    }
+
+    @Test
+    fun `renaming a client propagates to the denormalized name on their cases`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Иван Петров"))
+        cases.create(CaseDraft(clientName = client.fullName, country = "UK", clientId = client.id, code = "UK-0001"))
+
+        router.onCallback(chat, "client:set:full_name:${client.id.value}")
+        router.onText(chat, "Иван Сидоров")
+
+        // The case shows the new name, and case search by the new surname finds it:
+        // the search runs on the folded copy, so BOTH name columns must have moved.
+        assertEquals("Иван Сидоров", cases.casesOfClient(client.id).single().clientName)
+        assertTrue(cases.search("сидоров").any { it.clientId == client.id }, "case search follows the rename")
+        assertTrue(cases.search("петров").none { it.clientId == client.id }, "the old surname no longer matches")
+    }
+
+    @Test
+    fun `the full name cannot be cleared`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Иван Петров"))
+        router.onCallback(chat, "client:set:full_name:${client.id.value}")
+        val reply = router.onText(chat, "-") // a dash tries to clear it
+
+        assertContains(reply.text, "нельзя оставить пустым")
+        assertEquals("Иван Петров", clients.findById(client.id)!!.fullName, "name unchanged")
+    }
+
+    @Test
+    fun `editing Family ID normalizes it the same way intake does`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Иван Петров"))
+
+        router.onCallback(chat, "client:set:family_id:${client.id.value}")
+        router.onText(chat, "FAM-3") // typed shorthand, as at intake
+
+        assertEquals("FAM-0003", clients.findById(client.id)!!.familyId, "edit normalizes like intake, not stored raw")
+    }
+
+    @Test
+    fun `editing Family ID to «новая» assigns the next free code`(): Unit = runBlocking {
+        clients.create(ClientDraft(fullName = "Старший", familyId = "FAM-0005"))
+        val client = clients.create(ClientDraft(fullName = "Новичок"))
+
+        router.onCallback(chat, "client:set:family_id:${client.id.value}")
+        router.onText(chat, "новая")
+
+        assertEquals("FAM-0006", clients.findById(client.id)!!.familyId, "one past the highest existing")
+    }
+
+    @Test
+    fun `a very long value is clipped in the reply so it stays sendable, but stored in full`(): Unit = runBlocking {
+        val client = clients.create(ClientDraft(fullName = "Болтун"))
+        val huge = "ы".repeat(5000) // far over Telegram's 4096-char message limit
+
+        router.onCallback(chat, "client:set:comment:${client.id.value}")
+        val done = router.onText(chat, huge)
+
+        assertEquals(huge, clients.findById(client.id)!!.comment, "the stored value is NOT truncated")
+        assertTrue(done.text.length < 4096, "the reply is clipped to a sendable length")
+        assertContains(done.text, "…", message = "a clip marker shows the value was shortened for display")
+    }
+
+    @Test
+    fun `an absurdly long name does not make the edit menu unsendable`(): Unit = runBlocking {
+        // The menu header echoes the name; without clipping it a 4000-char name
+        // (intake has no length cap) would push the whole menu past 4096 and fail silently.
+        val client = clients.create(ClientDraft(fullName = "Я".repeat(5000)))
+
+        val menu = router.onCallback(chat, "client:edit:${client.id.value}")
+        assertTrue(menu.text.length < 4096, "the header clips a huge name")
     }
 
     // --- case under a client (the [➕ Новый кейс] button) -------------------
