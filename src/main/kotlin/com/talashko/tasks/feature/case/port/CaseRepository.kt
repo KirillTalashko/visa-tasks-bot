@@ -68,6 +68,15 @@ interface CaseRepository {
     /** A client's cases, oldest first - the client card's visa history. */
     suspend fun casesOfClient(clientId: ClientId): List<Case>
 
+    /**
+     * Propagates a client rename to all of their cases. A case stores a
+     * denormalized [Case.clientName] (plus a folded copy for search) snapshotted at
+     * creation, so when the client's name is edited it must be pushed here too, or
+     * case search, the digest and the Cases sheet keep showing the old name.
+     * Returns how many cases were updated (0 if the client has none - not a failure).
+     */
+    suspend fun setClientName(clientId: ClientId, name: String): Int
+
     /** Returns false only if no such case exists; writing the same value again counts as a write. */
     suspend fun setPaid(id: CaseId, paid: Boolean): Boolean
 

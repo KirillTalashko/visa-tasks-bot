@@ -70,8 +70,10 @@ class ExportCasesTest {
         assertEquals("", row[6], "no stage set")
         assertContains(row[7], "заполнить лк")
         assertContains(row[7], "2026-09-15") // the reminder date, ISO in São Paulo
-        assertContains(row[8], "✅ паспорт")
-        assertContains(row[8], "⬜ фото")
+        // One document per LINE in the cell: the newline is the point, a "; " join
+        // fails here. Missing docs sort first (ORDER BY received, name) - the
+        // operator sees what is still to collect at the top of the cell.
+        assertEquals("⬜ фото\n✅ паспорт", row[8])
         // The exact time pins the DISPLAY-zone conversion: TEST_NOW is 09:00 in
         // São Paulo but 12:00 in UTC, so a zone->UTC regression fails here.
         assertEquals("2026-09-15 09:00", row[9])
