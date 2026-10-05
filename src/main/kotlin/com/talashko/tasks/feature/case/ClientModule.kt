@@ -110,10 +110,10 @@ class ClientModule(
             free("comment", "Комментарий? («-»)"),
             confirm("confirm"),
         ),
-        onComplete = { key, answers -> OutgoingMessage(createClient(key, answers)) },
+        onComplete = ::createClient,
     )
 
-    private suspend fun createClient(key: ConversationKey, a: Answers): String {
+    private suspend fun createClient(key: ConversationKey, a: Answers): OutgoingMessage {
         // Resolve the family choice here (a DB call): "новая" gets the next FAM code,
         // a typed code is normalized to FAM-NNNN, blank stays blank. Shared with the
         // edit menu, so both normalize family codes identically.
@@ -135,8 +135,11 @@ class ClientModule(
                 comment = a["comment"].orEmpty(),
             ),
         )
-        // A brand-new client has no cases yet.
-        return "✅ Клиент заведён: ${client.fullName} (${client.code}).\n\n${view.cardText(client, emptyList())}"
+        // A brand-new client has no cases yet. The confirmation IS the client card,
+        // buttons included - the same screen /client <фамилия> shows - so the next
+        // step (➕ Новый кейс) is one tap away, no retyping the name.
+        val card = view.card(client, emptyList())
+        return OutgoingMessage("✅ Клиент заведён: ${client.fullName} (${client.code}).\n\n${card.text}", card.keyboard)
     }
 
     // --- step builders ----------------------------------------------------
