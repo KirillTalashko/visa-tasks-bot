@@ -391,17 +391,27 @@ class SqliteCaseRepository(
         }
     }
 
-    override suspend fun rescheduleAction(id: ActionId, remindAt: Instant): Boolean = db.transaction { conn ->
-        // Clearing notified_at is what re-arms the reminder; leaving it set
-        // would snooze the action into silence forever. timed -> 0 because a
-        // snooze always lands on a 09:00 morning (reminderInDays), so the
-        // reminder goes back into the digest.
+    override suspend fun rescheduleAction(id: ActionId, remindAt: Instant, timed: Boolean): Boolean =
+        db.transaction { conn ->
+            // Clearing notified_at is what re-arms the reminder; leaving it set
+            // would snooze the action into silence forever. [timed] follows the new
+            // moment: a snooze lands on a 09:00 morning (digest, false), the 🕒 edit
+            // passes whatever the operator entered.
+            val changed = conn.update(
+                """
+                UPDATE actions SET remind_at = ?, notified_at = NULL, timed = ?
+                WHERE id = ? AND status = 'PENDING'
+                """.trimIndent(),
+                remindAt, timed, id.value,
+            ) > 0
+            if (changed) conn.touchCaseOfAction(id, clock.now())
+            changed
+        }
+
+    override suspend fun setActionText(id: ActionId, text: String): Boolean = db.transaction { conn ->
         val changed = conn.update(
-            """
-            UPDATE actions SET remind_at = ?, notified_at = NULL, timed = 0
-            WHERE id = ? AND status = 'PENDING'
-            """.trimIndent(),
-            remindAt, id.value,
+            "UPDATE actions SET text = ? WHERE id = ? AND status = 'PENDING'",
+            text, id.value,
         ) > 0
         if (changed) conn.touchCaseOfAction(id, clock.now())
         changed

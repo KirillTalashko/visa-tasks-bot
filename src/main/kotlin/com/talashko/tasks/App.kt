@@ -8,6 +8,7 @@ import com.talashko.tasks.feature.case.adapter.telegram.ClientEdit
 import com.talashko.tasks.feature.case.adapter.telegram.ClientView
 import com.talashko.tasks.feature.case.port.ClientRepository
 import com.talashko.tasks.feature.case.adapter.sheets.GoogleSheets
+import com.talashko.tasks.feature.case.adapter.telegram.ActionEdit
 import com.talashko.tasks.feature.case.adapter.telegram.CaseCallbacks
 import com.talashko.tasks.feature.case.adapter.telegram.CaseCommands
 import com.talashko.tasks.feature.case.adapter.telegram.CaseDocs
@@ -118,6 +119,7 @@ fun main() {
         callbacks = CaseCallbacks(cases, dates, view),
         commands = CaseCommands(cases, dates, view, clock),
         edit = CaseEdit(cases, view),
+        actionEdit = ActionEdit(cases, dates, view),
         docs = CaseDocs(cases, view),
         payments = PaymentActions(cases, dates),
         digest = digest,

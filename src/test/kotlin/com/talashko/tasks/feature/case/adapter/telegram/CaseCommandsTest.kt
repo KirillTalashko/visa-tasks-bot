@@ -231,6 +231,12 @@ class CaseCommandsTest {
         assertContains(reply.text, "📁 Иван Петров (США)")
         assertContains(reply.text, "заполнить лк") // the card lists its open action
         assertFalse(reply.text.contains("Анна Петрова"))
+
+        // /case answers with the BUTTONED card: one [✏️][🕒] edit row for the open
+        // action, same as case:open - reverting to the bare text must fail here.
+        val row = reply.keyboard.single()
+        assertTrue(row[0].callbackData.startsWith("act:text:"), "the edit-text button is on the card")
+        assertTrue(row[1].callbackData.startsWith("act:time:"), "the edit-time button is on the card")
     }
 
     @Test

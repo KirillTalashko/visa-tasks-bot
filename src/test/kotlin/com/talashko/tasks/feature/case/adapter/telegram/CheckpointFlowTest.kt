@@ -54,6 +54,7 @@ class CheckpointFlowTest {
                 callbacks = CaseCallbacks(cases, dates, view),
                 commands = CaseCommands(cases, dates, view, clock),
                 edit = CaseEdit(cases, view),
+                actionEdit = ActionEdit(cases, dates, view),
                 docs = CaseDocs(cases, view),
                 payments = PaymentActions(cases, dates),
                 digest = MorningDigest(cases, SqliteDigestLog(fixture.database), FakeNotifier(), clock, zone),
