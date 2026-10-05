@@ -145,6 +145,28 @@ class CaseView(private val dates: RussianDate) {
         return OutgoingMessage(text, keyboard)
     }
 
+    /**
+     * The card as /case and [Кейс] answer it: the [card] text plus one
+     * [✏️ Действие][🕒 Время] row per open action, so a typo in the action text or
+     * a wrong reminder time is fixed right from the card. With several open
+     * actions the rows are labeled by the action's text instead, to tell them
+     * apart. A closed case usually still shows one row: its final "отзыв / фото
+     * визы" (or "получить оплату") reminder stays PENDING by design, and moving or
+     * rewording THAT is exactly as legitimate as on an active case.
+     */
+    fun cardMessage(card: CaseCard): OutgoingMessage {
+        val open = card.actions.filter { it.status == Action.Status.PENDING }
+        val keyboard = open.map { a ->
+            val what = if (open.size == 1) "Действие" else shortAction(a.text)
+            val whenLabel = if (open.size == 1) "Время" else shortAction(a.text)
+            listOf(
+                Button("✏️ $what", "act:text:${a.id.value}"),
+                Button("🕒 $whenLabel", "act:time:${a.id.value}"),
+            )
+        }
+        return OutgoingMessage(card(card), keyboard)
+    }
+
     fun card(card: CaseCard): String = buildString {
         val c = card.case
         appendLine("📁 ${c.clientName} (${c.country})")
@@ -208,5 +230,9 @@ class CaseView(private val dates: RussianDate) {
         /** First word of the name, so a button label stays short: "✅ Кирилл". */
         fun shortName(clientName: String): String =
             clientName.trim().substringBefore(' ').ifEmpty { clientName }
+
+        /** The action's text cut to a button-sized label: "уточнить оплату" -> "уточнить опла…". */
+        fun shortAction(text: String): String =
+            if (text.length <= 14) text else text.take(14) + "…"
     }
 }

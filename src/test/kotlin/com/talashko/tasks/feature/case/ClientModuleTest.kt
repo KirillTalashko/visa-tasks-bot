@@ -25,6 +25,8 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
 
 class ClientModuleTest {
 
@@ -428,6 +430,26 @@ class ClientModuleTest {
         assertEquals("", case.submissionDate)
         assertEquals(0, case.cost)
         assertTrue(cases.card(case.id)!!.documents.isEmpty(), "«-» means no documents")
+    }
+
+    @Test
+    fun `a morning reminder confirmed after 9 rolls to tomorrow instead of silently dying`(): Unit = runBlocking {
+        // "+0" typed at 08:50 is valid (today 09:00 is still ahead), but the
+        // operator confirms at 09:30 - after the digest. Saving the past morning
+        // as-is would re-create the "never fires" reminder; it must roll forward.
+        clock.instant = TEST_NOW - 10.minutes // 08:50 local
+        val client = clients.create(ClientDraft(fullName = "Утренний Стык"))
+        router.onCallback(chat, "case:new:${client.id.value}")
+        for (answer in caseAnswers(country = "US", cost = "-", paid = "-").dropLast(1)) router.onText(chat, answer)
+        router.onText(chat, "+0") // remind today at 09:00 - accepted at 08:50
+
+        clock.instant = TEST_NOW + 30.minutes // 09:30 - today's digest has passed
+        val done = router.onText(chat, "да")
+        assertContains(done.text, "перенёс на завтра")
+
+        val case = cases.casesOfClient(client.id).single()
+        val action = cases.card(case.id)!!.actions.single()
+        assertEquals(TEST_NOW + 1.days, action.remindAt, "rolled to tomorrow 09:00 - the next digest")
     }
 
     @Test

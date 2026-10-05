@@ -258,7 +258,7 @@ class SqliteCaseRepositoryTest {
         val action = repository.card(case.id)!!.actions.single()
         repository.markSent(action, TEST_NOW)
 
-        assertTrue(repository.rescheduleAction(action.id, TEST_NOW + 7.days))
+        assertTrue(repository.rescheduleAction(action.id, TEST_NOW + 7.days, timed = false))
 
         val stored = repository.findAction(action.id)!!
         assertNull(stored.notifiedAt, "snoozing must clear notified_at or the reminder never fires again")
@@ -274,7 +274,7 @@ class SqliteCaseRepositoryTest {
         val case = repository.create(draft(firstAction = ActionDraft("заполнить лк", TEST_NOW)))
         val action = repository.card(case.id)!!.actions.single()
 
-        repository.rescheduleAction(action.id, TEST_NOW + 7.days)
+        repository.rescheduleAction(action.id, TEST_NOW + 7.days, timed = false)
 
         assertFalse(
             repository.markNotified(action.id, expectedRemindAt = TEST_NOW, at = TEST_NOW),
@@ -284,17 +284,33 @@ class SqliteCaseRepositoryTest {
     }
 
     @Test
-    fun `rescheduling a timed reminder turns it untimed`(): Unit = runBlocking {
-        // A snooze always lands on a 09:00 morning, so it goes back to the digest.
+    fun `rescheduling stores the caller's timed flag`(): Unit = runBlocking {
+        // A snooze passes false (back to the 09:00 digest); the card's 🕒 edit
+        // passes what was typed, so an explicit "15:30" survives the move.
         val case = repository.create(
             draft(firstAction = ActionDraft("позвонить", TEST_NOW, timed = true)),
         )
         val action = repository.card(case.id)!!.actions.single()
         assertTrue(action.timed)
 
-        repository.rescheduleAction(action.id, TEST_NOW + 3.days)
-
+        repository.rescheduleAction(action.id, TEST_NOW + 3.days, timed = false)
         assertFalse(repository.findAction(action.id)!!.timed, "a snoozed reminder becomes an untimed digest one")
+
+        repository.rescheduleAction(action.id, TEST_NOW + 4.days, timed = true)
+        assertTrue(repository.findAction(action.id)!!.timed, "the 🕒 edit keeps an explicit time of day")
+    }
+
+    @Test
+    fun `setActionText rewrites a pending action but not a closed one`(): Unit = runBlocking {
+        val case = repository.create(draft(firstAction = ActionDraft("заполнить лк", TEST_NOW)))
+        val action = repository.card(case.id)!!.actions.single()
+
+        assertTrue(repository.setActionText(action.id, "дослать справку"))
+        assertEquals("дослать справку", repository.findAction(action.id)!!.text)
+
+        repository.completeAction(action.id, Action.Status.DONE, TEST_NOW)
+        assertFalse(repository.setActionText(action.id, "поздно"), "a closed action is frozen")
+        assertEquals("дослать справку", repository.findAction(action.id)!!.text, "the refused write changed nothing")
     }
 
     // --- stalled ----------------------------------------------------------

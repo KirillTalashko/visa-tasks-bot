@@ -1,5 +1,6 @@
 package com.talashko.tasks.feature.case
 
+import com.talashko.tasks.feature.case.adapter.telegram.ActionEdit
 import com.talashko.tasks.feature.case.adapter.telegram.CaseCallbacks
 import com.talashko.tasks.feature.case.adapter.telegram.CaseCommands
 import com.talashko.tasks.feature.case.adapter.telegram.CaseDocs
@@ -34,6 +35,7 @@ class CaseModule(
     callbacks: CaseCallbacks,
     commands: CaseCommands,
     edit: CaseEdit,
+    actionEdit: ActionEdit,
     docs: CaseDocs,
     payments: PaymentActions,
     private val digest: MorningDigest,
@@ -49,6 +51,8 @@ class CaseModule(
         commands.findFlow(),
         edit.setFlow(),
         edit.findFlow(),
+        actionEdit.textFlow(),
+        actionEdit.timeFlow(),
         docs.addFlow(),
         docs.findFlow(),
         payments.gotFlow(),
