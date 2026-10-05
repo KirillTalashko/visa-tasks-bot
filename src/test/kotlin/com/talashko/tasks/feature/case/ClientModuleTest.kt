@@ -134,6 +134,12 @@ class ClientModuleTest {
         assertEquals("FAM-0001", c.familyId, "a typed family code is normalized to FAM-NNNN")
         assertEquals("", c.lastContactDate, "«-» skips the field")
         assertEquals("", c.comment, "«-» skips the field")
+
+        // The confirmation IS the client card, buttons included - a case can be
+        // started right after the intake, as if /client <фамилия> had been typed.
+        val buttons = done.keyboard.single()
+        assertEquals("case:new:${c.id.value}", buttons[0].callbackData)
+        assertEquals("client:edit:${c.id.value}", buttons[1].callbackData)
     }
 
     /** Drives a client intake up to the family question, skipping all steps in between. */
