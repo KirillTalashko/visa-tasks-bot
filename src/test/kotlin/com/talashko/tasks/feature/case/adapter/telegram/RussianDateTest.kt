@@ -8,6 +8,8 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 class RussianDateTest {
@@ -61,7 +63,32 @@ class RussianDateTest {
     }
 
     @Test
-    fun `today itself is allowed`() = expectDate("15.09", 2026, 9, 15)
+    fun `today without a time is rejected once the morning anchor has passed`() {
+        // The clock stands at exactly 09:00 local: the digest anchor is no longer
+        // in the future, so an untimed "today" would silently never fire - the
+        // operator is told why and asked for a time or another day.
+        val rejected = dates.parseReminder("15.09")
+        assertIs<RussianDate.Parsed.Error>(rejected)
+        assertContains(rejected.message, "утро")
+
+        // Before the anchor (08:00 local) the same input is fine.
+        clock.instant = TEST_NOW - 1.hours
+        expectDate("15.09", 2026, 9, 15)
+    }
+
+    @Test
+    fun `a timed reminder earlier than now is rejected, later today is fine`() {
+        clock.instant = TEST_NOW + 1.hours // 10:00 local
+
+        val rejected = dates.parseReminder("15.09 09:30")
+        assertIs<RussianDate.Parsed.Error>(rejected)
+        assertContains(rejected.message, "уже прошло")
+
+        // "+0 18:00" - today at 18:00 - is the advertised way to remind later today.
+        val ok = ok("+0 18:00")
+        assertTrue(ok.timed)
+        assertEquals(LocalDate(2026, 9, 15), ok.date)
+    }
 
     @Test
     fun `month words are disambiguated by stem`() {

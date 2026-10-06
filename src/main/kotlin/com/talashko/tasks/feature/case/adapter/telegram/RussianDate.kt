@@ -51,12 +51,27 @@ class RussianDate(
             ?: parseWorded(datePart)
             ?: return err()
 
-        return Parsed.Ok(remindAt = date.atTime(hour, minute).toInstant(zone), date = date, timed = timed)
+        // A reminder in the past would never fire usefully: an untimed "today"
+        // entered after 09:00 has already missed this morning's digest, and a
+        // timed moment before now would ping immediately. Both are operator
+        // mistakes - reject with the reason instead of silently accepting.
+        val remindAt = date.atTime(hour, minute).toInstant(zone)
+        if (remindAt <= clock.now()) return pastErr(timed)
+
+        return Parsed.Ok(remindAt = remindAt, date = date, timed = timed)
     }
 
     /** A reminder [days] from today, at the 09:00 digest anchor (untimed). */
     fun reminderInDays(days: Int): Instant =
         today().plusDaysSafe(days).atTime(reminderHour, 0).toInstant(zone)
+
+    /**
+     * True when [instant] is no longer in the future. [parseReminder] already
+     * rejects a past moment at INPUT time; this is for the second check at SAVE
+     * time, in the one flow (the case intake) where a confirm step sits between
+     * the two and can straddle 09:00.
+     */
+    fun missed(instant: Instant): Boolean = instant <= clock.now()
 
     /** 00:00 today in the display zone - the inclusive lower bound of "today". */
     fun startOfToday(): Instant = today().atTime(0, 0).toInstant(zone)
@@ -145,6 +160,15 @@ class RussianDate(
 
     private fun err() = Parsed.Error(
         "Не понял. Примеры: «20.09», «20 сентября», «+3». Со временем: «20.09 15:30», «+3 18:00».",
+    )
+
+    private fun pastErr(timed: Boolean) = Parsed.Error(
+        if (timed) {
+            "Это время уже прошло. Укажи время позже текущего («+0 18:00» — сегодня в 18:00) или другой день («+1 15:00»)."
+        } else {
+            "Без времени напоминание приходит утром в $reminderHour:00, а это утро уже прошло — оно бы не сработало. " +
+                "Укажи время («+0 18:00» — сегодня в 18:00) или другой день («+1», «20.10»)."
+        },
     )
 
     private companion object {

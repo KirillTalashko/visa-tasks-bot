@@ -162,7 +162,14 @@ class CaseUnderClientFlow(
 
     private suspend fun create(key: ConversationKey, a: Answers): String {
         val clientId = ClientId(a.getValue("client_id").toLong())
-        val (remindAt, timed) = decodeRemind(a.getValue("remind_at"))
+        val (answered, timed) = decodeRemind(a.getValue("remind_at"))
+        // The remind answer was validated when TYPED, but the confirmation ("да")
+        // can land after 09:00 - re-check at save time, or the straddle quietly
+        // re-creates the "never fires today" reminder parseReminder now rejects.
+        // A missed untimed morning rolls to tomorrow's digest (with a note below);
+        // a timed past moment stays - it fires on the next tick, visibly.
+        val missedMorning = !timed && dates.missed(answered)
+        val remindAt = if (missedMorning) dates.reminderInDays(1) else answered
         val cost = a["cost"]?.toIntOrNull() ?: 0
         val paidAmount = a["paid_amount"]?.toIntOrNull() ?: 0
         // "Paid" means a KNOWN price that is covered. A skipped cost (0) leaves the
@@ -198,9 +205,10 @@ class CaseUnderClientFlow(
         )
         val case = cases.create(draft)
 
+        val rolled = if (missedMorning) " Утро уже прошло — перенёс на завтра." else ""
         val extra = if (outstanding > 0) "\nОстаток ${money(outstanding)} — добавил «уточнить оплату» на послезавтра." else ""
         return "✅ Кейс ${case.code} создан для ${case.clientName}.\n" +
-            "Действие «${firstAction.text}», напомню ${dates.describe(remindAt, timed)}.$extra"
+            "Действие «${firstAction.text}», напомню ${dates.describe(remindAt, timed)}.$rolled$extra"
     }
 
     private companion object {

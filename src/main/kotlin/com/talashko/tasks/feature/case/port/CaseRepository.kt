@@ -159,10 +159,20 @@ interface CaseRepository {
     suspend fun completeAction(id: ActionId, status: Action.Status, at: Instant): Boolean
 
     /**
-     * Moves the reminder ("Отложить"). Clears notified_at so the action is
-     * announced again at the new time; returns false unless it is still PENDING.
+     * Moves the reminder ("Отложить", the card's 🕒 edit). Clears notified_at so
+     * the action is announced again at the new time; returns false unless it is
+     * still PENDING. [timed] says how the new moment is delivered: false - the
+     * 09:00 morning digest (every snooze passes this), true - individually at
+     * that exact time by the timed dispatch.
      */
-    suspend fun rescheduleAction(id: ActionId, remindAt: Instant): Boolean
+    suspend fun rescheduleAction(id: ActionId, remindAt: Instant, timed: Boolean): Boolean
+
+    /**
+     * Rewrites a pending action's text (the card's ✏️ edit) - a typo in "что
+     * дальше?" is otherwise frozen until the checkpoint. Same contract as
+     * [rescheduleAction]: false unless the action is still PENDING.
+     */
+    suspend fun setActionText(id: ActionId, text: String): Boolean
 
     // --- documents --------------------------------------------------------
 

@@ -103,14 +103,17 @@ class PaymentActionsTest {
     }
 
     @Test
-    fun `snooze rejects a time of day - payment reminders are morning-only`(): Unit = runBlocking {
+    fun `snooze honors an explicit time of day - the only way back onto today after 9`(): Unit = runBlocking {
         val (_, actionId) = paymentReminder(cost = 40000, paid = 0)
-        val before = cases.findAction(actionId)!!.remindAt
 
         router.onCallback(chat, "pay:snooze:${actionId.value}")
         val reply = router.onText(chat, "20.09 15:30")
-        assertContains(reply.text, "только дату")
-        assertEquals(before, cases.findAction(actionId)!!.remindAt, "a rejected time reschedules nothing")
+        assertContains(reply.text, "Отложил оплату → 20 сентября 2026 в 15:30")
+
+        val stored = cases.findAction(actionId)!!
+        // 15:30 São Paulo (UTC-3) = 18:30 UTC; timed -> the timed dispatch delivers it.
+        assertEquals(Instant.parse("2026-09-20T18:30:00Z"), stored.remindAt)
+        assertTrue(stored.timed)
     }
 
     @Test

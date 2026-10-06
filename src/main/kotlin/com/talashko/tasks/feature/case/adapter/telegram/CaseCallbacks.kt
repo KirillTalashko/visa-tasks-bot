@@ -50,7 +50,7 @@ class CaseCallbacks(
         if (action.status != Action.Status.PENDING) return OutgoingMessage("Это действие уже закрыто.")
 
         val newAt = dates.reminderInDays(days)
-        cases.rescheduleAction(actionId, newAt)
+        cases.rescheduleAction(actionId, newAt, timed = false) // snooze lands on a 09:00 morning -> digest
         return OutgoingMessage("Отложил: «${action.text}» → ${dates.format(newAt)}.")
     }
 
@@ -58,6 +58,6 @@ class CaseCallbacks(
         val caseId = ctx.params.getOrNull(0)?.toLongOrNull()?.let(::CaseId)
             ?: return OutgoingMessage("Не понял кейс.")
         val card = cases.card(caseId) ?: return OutgoingMessage("Кейс не найден.")
-        return OutgoingMessage(view.card(card))
+        return view.cardMessage(card)
     }
 }
