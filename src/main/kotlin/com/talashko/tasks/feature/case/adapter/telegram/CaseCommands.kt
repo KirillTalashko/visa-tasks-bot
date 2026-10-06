@@ -99,7 +99,7 @@ class CaseCommands(
     /** A tiny window: the case could vanish between search and card. */
     private suspend fun caseCard(id: CaseId): OutgoingMessage {
         val card = cases.card(id) ?: return OutgoingMessage("Кейс не найден.")
-        return OutgoingMessage(view.card(card))
+        return view.cardMessage(card)
     }
 
     private suspend fun list(): OutgoingMessage {

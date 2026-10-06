@@ -12,7 +12,6 @@ import com.talashko.tasks.platform.conversation.StartResult
 import com.talashko.tasks.platform.conversation.Step
 import com.talashko.tasks.platform.conversation.Validation
 import com.talashko.tasks.shared.OutgoingMessage
-import kotlin.time.Instant
 
 /**
  * The two reactions to a PAYMENT reminder ("уточнить/получить оплату"): 💰 Получил
@@ -105,7 +104,10 @@ class PaymentActions(
 
     private fun dateStep() = Step(
         key = "remind_at",
-        prompt = { "Когда напомнить об оплате? Кнопкой или датой («20.09», «+7»)." },
+        // A time of day is honored since rescheduleAction stores the timed flag -
+        // and it is the only way to re-land a payment reminder on TODAY, whose
+        // 09:00 digest has already gone out (parseReminder rejects an untimed past).
+        prompt = { "Когда напомнить об оплате? Кнопкой, датой («20.09», «+7») или со временем («+0 18:00»)." },
         keyboard = {
             listOf(
                 listOf(
@@ -117,12 +119,7 @@ class PaymentActions(
         },
         validate = { input ->
             when (val parsed = dates.parseReminder(input)) {
-                // Payment reminders ride the 09:00 digest (untimed) - rescheduleAction
-                // forces timed=0 - so a time of day would be stored yet never honored.
-                // Ask for a date only rather than confirm a time that won't happen.
-                is RussianDate.Parsed.Ok ->
-                    if (parsed.timed) Validation.Reject("Для оплаты укажи только дату, без времени: «20.09», «+7».")
-                    else Validation.Accept(parsed.remindAt.epochSeconds.toString())
+                is RussianDate.Parsed.Ok -> Validation.Accept(encodeRemind(parsed.remindAt, parsed.timed))
                 is RussianDate.Parsed.Error -> Validation.Reject(parsed.message)
             }
         },
@@ -130,9 +127,9 @@ class PaymentActions(
 
     private suspend fun finishSnooze(key: ConversationKey, a: Answers): String {
         val actionId = ActionId(a.getValue("action_id").toLong())
-        val remindAt = Instant.fromEpochSeconds(a.getValue("remind_at").toLong())
-        return if (cases.rescheduleAction(actionId, remindAt)) {
-            "Отложил оплату → ${dates.describe(remindAt, timed = false)}."
+        val (remindAt, timed) = decodeRemind(a.getValue("remind_at"))
+        return if (cases.rescheduleAction(actionId, remindAt, timed)) {
+            "Отложил оплату → ${dates.describe(remindAt, timed)}."
         } else {
             "Это напоминание уже закрыто."
         }
