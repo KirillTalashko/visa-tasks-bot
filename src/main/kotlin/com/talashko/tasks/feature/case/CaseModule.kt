@@ -48,6 +48,7 @@ class CaseModule(
     // search instead of leaking into whatever dialog was last open.
     override val flows: List<ConversationFlow> = listOf(
         checkpoint.flow(),
+        callbacks.snoozeFlow(),
         commands.findFlow(),
         edit.setFlow(),
         edit.findFlow(),
