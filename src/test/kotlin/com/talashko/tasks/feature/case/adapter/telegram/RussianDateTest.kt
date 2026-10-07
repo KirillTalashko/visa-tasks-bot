@@ -167,6 +167,29 @@ class RussianDateTest {
     }
 
     @Test
+    fun `the everyday words завтра and послезавтра are understood`() {
+        // What the operator actually types at a "когда напомнить?" prompt.
+        expectDate("завтра", 2026, 9, 16)
+        expectDate("послезавтра", 2026, 9, 17)
+        expectDate("Завтра", 2026, 9, 16) // input is lower-cased before parsing
+
+        val timed = ok("завтра 15:30")
+        assertTrue(timed.timed)
+        assertEquals(LocalDate(2026, 9, 16), timed.date)
+    }
+
+    @Test
+    fun `сегодня is understood, and refused once the morning anchor has passed`() {
+        clock.instant = TEST_NOW - 1.hours // 08:00 local - the 09:00 anchor is ahead
+        expectDate("сегодня", 2026, 9, 15)
+
+        clock.instant = TEST_NOW // 09:00 local - this morning's digest has gone
+        val rejected = dates.parseReminder("сегодня")
+        assertIs<RussianDate.Parsed.Error>(rejected)
+        assertContains(rejected.message, "утро")
+    }
+
+    @Test
     fun `format renders the Russian genitive month`() {
         assertEquals("20 сентября 2026", dates.format(LocalDate(2026, 9, 20)))
         assertEquals("1 марта 2027", dates.format(LocalDate(2027, 3, 1)))
