@@ -114,7 +114,10 @@ class CheckpointFlow(
     private fun remindStep() = Step(
         key = "remind_at",
         skipIf = { it["next_action"] == CLOSE },
-        prompt = { "Когда напомнить? Кнопкой, датой («20.09») или со временем («20.09 15:30»)." },
+        // Every prompt names the client: with two checkpoints open at once (the
+        // digest hands out a button per reminder) a typed answer reaches the one
+        // touched last, and the name is what makes that visible before it is saved.
+        prompt = { a -> "${a["client"]}: когда напомнить? Кнопкой, датой («завтра», «20.09») или со временем («20.09 15:30»)." },
         keyboard = {
             listOf(
                 listOf(
@@ -135,7 +138,7 @@ class CheckpointFlow(
     private fun outcomeStep() = Step(
         key = "outcome",
         skipIf = { it["next_action"] != CLOSE },
-        prompt = { "Результат по кейсу?" },
+        prompt = { a -> "${a["client"]}: результат по кейсу?" },
         // ↩️ Отмена rewinds to "что дальше?" - a mis-tapped "Кейс завершён" is undone
         // and the checkpoint loop continues instead of closing.
         keyboard = {
@@ -169,7 +172,7 @@ class CheckpointFlow(
         },
         prompt = { a ->
             buildString {
-                appendLine("Закрыть кейс?")
+                appendLine("Закрыть кейс ${a["client"]}?")
                 if (a["paid"] != "true") appendLine("⚠️ Кейс не оплачен.")
                 val docs = a["docs_pending"].orEmpty()
                 if (docs.isNotEmpty()) appendLine("⚠️ Не отмечены документы: $docs.")
@@ -236,14 +239,14 @@ class CheckpointFlow(
                 }
 
                 buildString {
-                    append("Кейс закрыт: $verdict. Напомню про отзыв/фото через 3 дня.")
+                    append("Кейс закрыт (${a["client"]}): $verdict. Напомню про отзыв/фото через 3 дня.")
                     if (payLater) append(" Про оплату — через $PAYMENT_REMIND_DAYS дн.")
                 }
             }
         } else {
             val (remindAt, timed) = decodeRemind(a.getValue("remind_at"))
             val action = cases.addAction(caseId, ActionDraft(a.getValue("next_action"), remindAt, timed))
-            "Готово. Дальше: «${action.text}», напомню ${dates.describe(remindAt, timed)}."
+            "Готово. ${a["client"]} — дальше: «${action.text}», напомню ${dates.describe(remindAt, timed)}."
         }
     }
 

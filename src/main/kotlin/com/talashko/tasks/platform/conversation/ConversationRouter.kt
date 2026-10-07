@@ -159,6 +159,7 @@ class ConversationRouter(
             val prev = previousRunnableStep(flow, before = state.stepIndex, answers = state.answers)
                 ?: return render(flow.steps[state.stepIndex], state.answers, state.key.subjectId)
             store.save(state.copy(stepIndex = prev, updatedAt = clock.now()))
+            pointAt(state.key)
             return render(flow.steps[prev], state.answers, state.key.subjectId)
         }
 
@@ -177,6 +178,7 @@ class ConversationRouter(
                     return complete(flow, state.key, answers)
                 }
                 store.save(state.copy(stepIndex = nextIndex, answers = answers, updatedAt = clock.now()))
+                pointAt(state.key)
                 render(flow.steps[nextIndex], answers, state.key.subjectId)
             }
         }
@@ -211,6 +213,22 @@ class ConversationRouter(
             return Load.Stale
         }
         return Load.Ready(flow, state)
+    }
+
+    /**
+     * Typing follows the dialog the operator last touched: answering one by button
+     * re-points text at it, so the newest prompt on screen is always the one a typed
+     * answer reaches. Two open dialogs (the digest hands out eight buttons at once)
+     * otherwise leave a live prompt that only its own buttons can answer.
+     *
+     * Called wherever the state is saved, which also pins the pointer's lifetime to
+     * the dialog's: the cleanup expires `conversation_state` by its last step and
+     * `active_subject` by this timestamp, so a long-running dialog can no longer
+     * outlive its own routing and start answering "Не понимаю" to typed input.
+     */
+    private suspend fun pointAt(key: ConversationKey) {
+        if (key.subjectId.isEmpty()) store.clearActiveSubject(key.chatId)
+        else store.setActiveSubject(key.chatId, key.subjectId, clock.now())
     }
 
     private suspend fun deleteDialog(chatId: Long, key: ConversationKey) {

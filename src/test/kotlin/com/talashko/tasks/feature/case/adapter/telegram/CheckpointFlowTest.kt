@@ -84,6 +84,75 @@ class CheckpointFlowTest {
         return case.id to cases.card(case.id)!!.actions.single()
     }
 
+    /** A second, distinct case - the morning digest hands out a button per reminder. */
+    private suspend fun anotherCase(): Pair<CaseId, Action> {
+        val case = cases.create(
+            CaseDraft(
+                clientName = "Анна Иванова",
+                country = "Литва",
+                paid = true,
+                initialActions = listOf(ActionDraft("собрать справки", TEST_NOW)),
+            ),
+        )
+        return case.id to cases.card(case.id)!!.actions.single()
+    }
+
+    /** The text of the case's one open action - what the checkpoint just created. */
+    private suspend fun pendingTextOf(caseId: CaseId): String =
+        cases.card(caseId)!!.actions.first { it.status == Action.Status.PENDING }.text
+
+    // --- two open dialogs at once (the digest's eight buttons) ---------------
+
+    @Test
+    fun `every checkpoint prompt names its client, so a typed answer is never anonymous`() = runBlocking {
+        val (_, first) = aCase()
+        val (annaCase, second) = anotherCase()
+
+        val q1 = router.onCallback(chat, "act:done:${first.id.value}")
+        assertContains(q1.text, "Кирилл Талашко")
+
+        // The second [Готово] takes over typing - the prompt says whose case it is.
+        val q2 = router.onCallback(chat, "act:done:${second.id.value}")
+        assertContains(q2.text, "Анна Иванова")
+
+        val remind = router.onText(chat, "собрать документы")
+        assertContains(remind.text, "Анна Иванова", message = "the remind step names the client too")
+
+        val done = router.onText(chat, "+3")
+        assertContains(done.text, "Анна Иванова", message = "and so does the confirmation")
+        assertEquals("собрать документы", pendingTextOf(annaCase))
+    }
+
+    @Test
+    fun `answering the older dialog by button hands typing back to it`() = runBlocking {
+        // With one typing pointer per chat, the dialog the operator last TOUCHED
+        // must own typed input - otherwise the newest prompt on screen belongs to a
+        // dialog that typing cannot reach, and the answer lands on another client.
+        val (kirillCase, first) = aCase()
+        val (_, second) = anotherCase()
+
+        router.onCallback(chat, "act:done:${first.id.value}")   // Кирилл: что дальше?
+        router.onCallback(chat, "act:done:${second.id.value}")  // Анна: что дальше? (pointer -> Анна)
+
+        // Tap the CLOSE button inside Кирилл's older dialog, then take it back:
+        // both are flow answers addressed to that dialog, so it advances...
+        router.onCallback(chat, "flow:act:${first.id.value}=__close__")
+        val back = router.onCallback(chat, "flow:act:${first.id.value}=__back__")
+        assertContains(back.text, "Кирилл Талашко")
+        assertContains(back.text, "что дальше")
+
+        // ...and typing now reaches Кирилл, the dialog just touched - not Анна.
+        val remind = router.onText(chat, "донести паспорт")
+        assertContains(remind.text, "Кирилл Талашко", message = "typing follows the last-touched dialog")
+
+        router.onText(chat, "+3")
+        assertEquals(
+            "донести паспорт",
+            pendingTextOf(kirillCase),
+            "the typed action belongs to the case whose dialog was answered",
+        )
+    }
+
     @Test
     fun `pressing done closes the action and grows the next one`() = runBlocking {
         val (caseId, action) = aCase()
@@ -95,7 +164,7 @@ class CheckpointFlowTest {
         assertEquals(Action.Status.PENDING, cases.findAction(action.id)!!.status)
 
         val q2 = router.onText(chat, "записаться на подачу")
-        assertContains(q2.text, "Когда напомнить")
+        assertContains(q2.text, "когда напомнить")
         // The remind buttons are addressed to this action's dialog.
         assertEquals("flow:act:${action.id.value}=+3", q2.keyboard.first().first().callbackData)
 
@@ -132,7 +201,7 @@ class CheckpointFlowTest {
         router.onCallback(chat, "act:done:${action.id.value}")
         // Press [Кейс завершён] instead of typing a next action.
         val outcomeQ = router.onCallback(chat, "flow:act:${action.id.value}=__close__")
-        assertContains(outcomeQ.text, "Результат")
+        assertContains(outcomeQ.text, "результат по кейсу")
 
         val done = router.onCallback(chat, "flow:act:${action.id.value}=approved")
         assertContains(done.text, "виза дали")
@@ -184,7 +253,7 @@ class CheckpointFlowTest {
         assertContains(confirm.text, "не оплачен")
 
         val back = router.onCallback(chat, "flow:act:${action.id.value}=__back__")
-        assertContains(back.text, "Результат")
+        assertContains(back.text, "результат по кейсу")
         assertEquals(Case.Status.ACTIVE, cases.card(case.id)!!.case.status, "still open after cancel")
     }
 
@@ -433,16 +502,54 @@ class CheckpointFlowTest {
         val options = router.onCallback(chat, "act:snooze:${action.id.value}")
         assertContains(options.text, "отложить")
         assertEquals(
-            "act:snooze:${action.id.value}:7",
+            "flow:act:snooze:${action.id.value}=+7",
             options.keyboard.single()[1].callbackData,
         )
 
-        val done = router.onCallback(chat, "act:snooze:${action.id.value}:7")
+        val done = router.onCallback(chat, "flow:act:snooze:${action.id.value}=+7")
         assertContains(done.text, "Отложил")
 
         val rescheduled = cases.findAction(action.id)!!
         assertNull(rescheduled.notifiedAt, "reschedule must re-arm the reminder")
         assertEquals(Instant.parse("2026-09-22T12:00:00Z"), rescheduled.remindAt)
+    }
+
+    @Test
+    fun `snooze accepts a TYPED date, not only its own buttons`() = runBlocking {
+        // The reported bug: the digest's [Отложить] printed "на сколько отложить?"
+        // from a STATELESS handler, so a typed answer carried no subject, found no
+        // open dialog and died in "Не понимаю" - the bot asked a question it could
+        // not hear the answer to, and the reminder could not be moved at all.
+        val (_, action) = aCase()
+
+        router.onCallback(chat, "act:snooze:${action.id.value}")
+        val done = router.onText(chat, "завтра")
+
+        assertContains(done.text, "Отложил")
+        assertEquals(TEST_NOW + 1.days, cases.findAction(action.id)!!.remindAt)
+    }
+
+    @Test
+    fun `snooze honors a typed time of day`() = runBlocking {
+        val (_, action) = aCase()
+
+        router.onCallback(chat, "act:snooze:${action.id.value}")
+        val done = router.onText(chat, "20.09 15:30")
+
+        assertContains(done.text, "20 сентября 2026 в 15:30")
+        val stored = cases.findAction(action.id)!!
+        // 15:30 Sao Paulo (UTC-3) = 18:30 UTC; timed -> delivered individually.
+        assertEquals(Instant.parse("2026-09-20T18:30:00Z"), stored.remindAt)
+        assertTrue(stored.timed)
+    }
+
+    @Test
+    fun `a stale snooze button on a closed action aborts`() = runBlocking {
+        val (_, action) = aCase()
+        cases.completeAction(action.id, Action.Status.DONE, TEST_NOW)
+
+        val reply = router.onCallback(chat, "act:snooze:${action.id.value}")
+        assertContains(reply.text, "уже закрыто")
     }
 
     @Test
