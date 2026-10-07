@@ -115,6 +115,8 @@ class RussianDate(
      * and, matching nothing, becomes an error asking for a clearer format.
      */
     private fun parseRelative(text: String): LocalDate? {
+        // "завтра" is the most natural thing to type at a "когда напомнить?" prompt.
+        WORD_OFFSETS[text]?.let { return today().plusDaysSafe(it) }
         val match = RELATIVE.matchEntire(text) ?: return null
         // One of the two capture groups holds the number; the other is empty.
         val days = match.groupValues[1].ifEmpty { match.groupValues[2] }.toIntOrNull() ?: return null
@@ -159,7 +161,7 @@ class RussianDate(
     }
 
     private fun err() = Parsed.Error(
-        "Не понял. Примеры: «20.09», «20 сентября», «+3». Со временем: «20.09 15:30», «+3 18:00».",
+        "Не понял. Примеры: «завтра», «20.09», «20 сентября», «+3». Со временем: «20.09 15:30», «+3 18:00».",
     )
 
     private fun pastErr(timed: Boolean) = Parsed.Error(
@@ -176,6 +178,8 @@ class RussianDate(
         val WITH_TIME = Regex("""(.+?) (\d{1,2}):(\d{2})""")
 
         // Either "+N", or "N дн[я|ей]" optionally prefixed with "через".
+        val WORD_OFFSETS = mapOf("сегодня" to 0, "завтра" to 1, "послезавтра" to 2)
+
         val RELATIVE = Regex("""(?:\+(\d{1,3}))|(?:(?:через )?(\d{1,3}) (?:д|дн|дня|дней|день))""")
         val NUMERIC = Regex("""(\d{1,2})[./](\d{1,2})(?:[./](\d{4}))?""")
         val WORDED = Regex("""(\d{1,2}) ([а-яё]+)(?: (\d{4}))?""")
