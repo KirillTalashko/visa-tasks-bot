@@ -7,6 +7,7 @@ import com.talashko.tasks.platform.conversation.adapter.SqliteConversationStore
 import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.hours
@@ -32,5 +33,23 @@ class ConversationCleanupTest {
 
         assertNull(store.find(ConversationKey(1)), "a 30h-old dialog must be swept")
         assertNotNull(store.find(ConversationKey(2)), "a 1h-old dialog must survive")
+    }
+
+    @Test
+    fun `a dialog answered recently keeps its typing pointer, however long ago it started`(): Unit = runBlocking {
+        // The pointer used to expire on the dialog's START time while the dialog
+        // itself expired on its LAST STEP, so a checkpoint opened yesterday and
+        // answered an hour ago survived with no routing: every typed answer to its
+        // live prompt came back "Не понимаю". Both must now age on the same clock.
+        val started = TEST_NOW - 30.hours
+        val lastStep = TEST_NOW - 1.hours
+        val key = ConversationKey(1, "act:7")
+        store.save(ConversationState(key, "checkpoint", 1, emptyMap(), started, lastStep))
+        store.setActiveSubject(key.chatId, key.subjectId, lastStep) // refreshed by the last answer
+
+        cleanup.sweep()
+
+        assertNotNull(store.find(key), "the dialog itself survives - it was answered an hour ago")
+        assertEquals("act:7", store.activeSubject(key.chatId), "so must the pointer that routes typing to it")
     }
 }

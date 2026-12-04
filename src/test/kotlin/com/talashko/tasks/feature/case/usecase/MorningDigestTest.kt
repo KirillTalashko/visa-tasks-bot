@@ -70,6 +70,27 @@ class MorningDigestTest {
     }
 
     @Test
+    fun `a payment reminder in the digest gets the got and snooze buttons`(): Unit = runBlocking {
+        // The digest is the real delivery path for payment reminders (untimed).
+        val case = cases.create(
+            CaseDraft(
+                clientName = "Иван Петров",
+                country = "UK",
+                initialActions = listOf(ActionDraft("уточнить оплату", TEST_NOW - 1.days, isPayment = true)),
+            ),
+        )
+        val id = cases.card(case.id)!!.actions.single().id
+
+        assertTrue(digest())
+        val message = notifier.sent.single()
+        assertContains(message.text, "уточнить оплату")
+        // 💰 Получил / ⏰ Отложить, not the usual ✅/⏰.
+        assertEquals("💰 Получил", message.keyboard.first()[0].label)
+        assertEquals("pay:got:${id.value}", message.keyboard.first()[0].callbackData)
+        assertEquals("pay:snooze:${id.value}", message.keyboard.first()[1].callbackData)
+    }
+
+    @Test
     fun `it records the digest under the display-zone date, not the UTC date`(): Unit = runBlocking {
         // 23:30 in São Paulo is already the NEXT UTC day. The digest must key on
         // the local calendar day, or a late-evening send would be filed under

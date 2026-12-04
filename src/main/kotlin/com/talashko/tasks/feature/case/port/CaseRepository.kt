@@ -8,6 +8,7 @@ import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.CaseCard
 import com.talashko.tasks.feature.case.model.CaseDraft
 import com.talashko.tasks.feature.case.model.CaseId
+import com.talashko.tasks.feature.case.model.ClientId
 import com.talashko.tasks.feature.case.model.Document
 import com.talashko.tasks.feature.case.model.DocumentDraft
 import kotlin.time.Duration
@@ -47,6 +48,9 @@ interface CaseRepository {
 
     suspend fun findById(id: CaseId): Case?
 
+    /** Looks up by the human-readable code, e.g. "UK-0264"; null if none. Case-insensitive. */
+    suspend fun findByCode(code: String): Case?
+
     /** The case plus every action and document: what `/case` renders. */
     suspend fun card(id: CaseId): CaseCard?
 
@@ -60,6 +64,18 @@ interface CaseRepository {
 
     /** Every case, active and closed, oldest first - the full backup export reads this. */
     suspend fun listAll(): List<Case>
+
+    /** A client's cases, oldest first - the client card's visa history. */
+    suspend fun casesOfClient(clientId: ClientId): List<Case>
+
+    /**
+     * Propagates a client rename to all of their cases. A case stores a
+     * denormalized [Case.clientName] (plus a folded copy for search) snapshotted at
+     * creation, so when the client's name is edited it must be pushed here too, or
+     * case search, the digest and the Cases sheet keep showing the old name.
+     * Returns how many cases were updated (0 if the client has none - not a failure).
+     */
+    suspend fun setClientName(clientId: ClientId, name: String): Int
 
     /** Returns false only if no such case exists; writing the same value again counts as a write. */
     suspend fun setPaid(id: CaseId, paid: Boolean): Boolean
@@ -92,6 +108,15 @@ interface CaseRepository {
 
     /** Appends the next step of the chain and touches the case's updated_at. */
     suspend fun addAction(caseId: CaseId, draft: ActionDraft): Action
+
+    /**
+     * Records a payment against the action's case: marks the action DONE and adds
+     * [amount] to the case's paid_amount, marking it fully paid once the cost is
+     * covered. Atomic and idempotent - it applies ONLY while the action is still
+     * PENDING, so a reminder answered twice records the money once. Returns false
+     * if the action was already closed (nothing recorded).
+     */
+    suspend fun receivePayment(actionId: ActionId, amount: Int): Boolean
 
     suspend fun findAction(id: ActionId): Action?
 
@@ -134,10 +159,20 @@ interface CaseRepository {
     suspend fun completeAction(id: ActionId, status: Action.Status, at: Instant): Boolean
 
     /**
-     * Moves the reminder ("Отложить"). Clears notified_at so the action is
-     * announced again at the new time; returns false unless it is still PENDING.
+     * Moves the reminder ("Отложить", the card's 🕒 edit). Clears notified_at so
+     * the action is announced again at the new time; returns false unless it is
+     * still PENDING. [timed] says how the new moment is delivered: false - the
+     * 09:00 morning digest (every snooze passes this), true - individually at
+     * that exact time by the timed dispatch.
      */
-    suspend fun rescheduleAction(id: ActionId, remindAt: Instant): Boolean
+    suspend fun rescheduleAction(id: ActionId, remindAt: Instant, timed: Boolean): Boolean
+
+    /**
+     * Rewrites a pending action's text (the card's ✏️ edit) - a typo in "что
+     * дальше?" is otherwise frozen until the checkpoint. Same contract as
+     * [rescheduleAction]: false unless the action is still PENDING.
+     */
+    suspend fun setActionText(id: ActionId, text: String): Boolean
 
     // --- documents --------------------------------------------------------
 

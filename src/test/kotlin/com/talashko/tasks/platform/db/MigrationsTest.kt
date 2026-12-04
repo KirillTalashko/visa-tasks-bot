@@ -35,7 +35,13 @@ class MigrationsTest {
                 }
             }
             assertEquals(
-                listOf(1 to "V1__cases.sql", 2 to "V2__conversations.sql", 3 to "V3__action_time.sql"),
+                listOf(
+                    1 to "V1__cases.sql",
+                    2 to "V2__conversations.sql",
+                    3 to "V3__action_time.sql",
+                    4 to "V4__clients.sql",
+                    5 to "V5__action_is_payment.sql",
+                ),
                 versions,
             )
 
@@ -44,7 +50,7 @@ class MigrationsTest {
                     it.getString("name")
                 }
             }
-            for (expected in listOf("cases", "actions", "documents", "digest_log", "conversation_state", "active_subject")) {
+            for (expected in listOf("cases", "actions", "documents", "digest_log", "conversation_state", "active_subject", "clients")) {
                 assertContains(tables, expected)
             }
         }
