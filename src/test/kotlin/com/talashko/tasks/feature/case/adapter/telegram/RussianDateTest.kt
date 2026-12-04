@@ -8,6 +8,8 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 class RussianDateTest {
@@ -61,7 +63,32 @@ class RussianDateTest {
     }
 
     @Test
-    fun `today itself is allowed`() = expectDate("15.09", 2026, 9, 15)
+    fun `today without a time is rejected once the morning anchor has passed`() {
+        // The clock stands at exactly 09:00 local: the digest anchor is no longer
+        // in the future, so an untimed "today" would silently never fire - the
+        // operator is told why and asked for a time or another day.
+        val rejected = dates.parseReminder("15.09")
+        assertIs<RussianDate.Parsed.Error>(rejected)
+        assertContains(rejected.message, "утро")
+
+        // Before the anchor (08:00 local) the same input is fine.
+        clock.instant = TEST_NOW - 1.hours
+        expectDate("15.09", 2026, 9, 15)
+    }
+
+    @Test
+    fun `a timed reminder earlier than now is rejected, later today is fine`() {
+        clock.instant = TEST_NOW + 1.hours // 10:00 local
+
+        val rejected = dates.parseReminder("15.09 09:30")
+        assertIs<RussianDate.Parsed.Error>(rejected)
+        assertContains(rejected.message, "уже прошло")
+
+        // "+0 18:00" - today at 18:00 - is the advertised way to remind later today.
+        val ok = ok("+0 18:00")
+        assertTrue(ok.timed)
+        assertEquals(LocalDate(2026, 9, 15), ok.date)
+    }
 
     @Test
     fun `month words are disambiguated by stem`() {
@@ -137,6 +164,29 @@ class RussianDateTest {
     fun `describe shows the time only for a timed reminder`() {
         assertEquals("20 сентября 2026 в 15:30", dates.describe(Instant.parse("2026-09-20T18:30:00Z"), timed = true))
         assertContains(dates.describe(Instant.parse("2026-09-20T12:00:00Z"), timed = false), "(утром)")
+    }
+
+    @Test
+    fun `the everyday words завтра and послезавтра are understood`() {
+        // What the operator actually types at a "когда напомнить?" prompt.
+        expectDate("завтра", 2026, 9, 16)
+        expectDate("послезавтра", 2026, 9, 17)
+        expectDate("Завтра", 2026, 9, 16) // input is lower-cased before parsing
+
+        val timed = ok("завтра 15:30")
+        assertTrue(timed.timed)
+        assertEquals(LocalDate(2026, 9, 16), timed.date)
+    }
+
+    @Test
+    fun `сегодня is understood, and refused once the morning anchor has passed`() {
+        clock.instant = TEST_NOW - 1.hours // 08:00 local - the 09:00 anchor is ahead
+        expectDate("сегодня", 2026, 9, 15)
+
+        clock.instant = TEST_NOW // 09:00 local - this morning's digest has gone
+        val rejected = dates.parseReminder("сегодня")
+        assertIs<RussianDate.Parsed.Error>(rejected)
+        assertContains(rejected.message, "утро")
     }
 
     @Test

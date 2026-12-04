@@ -33,7 +33,7 @@ class ExportCases(
     /** Returns the number of cases written (the header row is not counted). */
     suspend operator fun invoke(): Int {
         val cards = cases.listAll().mapNotNull { cases.card(it.id) }
-        sheet.replace(listOf(HEADER) + cards.map(::row))
+        sheet.replace(TAB, listOf(HEADER) + cards.map(::row))
         log.info { "exported ${cards.size} case(s) to the sheet" }
         return cards.size
     }
@@ -43,11 +43,15 @@ class ExportCases(
         val open = card.actions
             .filter { it.status == Action.Status.PENDING }
             .joinToString("; ") { "${it.text} (${date(it.remindAt)})" }
-        val docs = card.documents.joinToString("; ") { "${if (it.received) "✅" else "⬜"} ${it.name}" }
+        // One document per line inside the cell (the sheet renders "\n" as a line
+        // break), so the operator scans the checklist vertically, not in a run-on row.
+        val docs = card.documents.joinToString("\n") { "${if (it.received) "✅" else "⬜"} ${it.name}" }
         return listOf(
-            c.id.value.toString(),
+            // The human-readable code (UK-0264) is what the operator uses (/case,
+            // the client card); the internal numeric id is shown nowhere. A legacy
+            // codeless case falls back to "#<id>" so the column is never blank.
+            c.code.ifBlank { "#${c.id.value}" },
             c.clientName,
-            c.country,
             status(c),
             if (c.paid) "да" else "нет",
             c.tripDates,
@@ -71,8 +75,11 @@ class ExportCases(
     }
 
     private companion object {
+        const val TAB = "Cases"
+
+        // No "Страна" column: the code already carries it (US-0001 -> США).
         val HEADER = listOf(
-            "ID", "Клиент", "Страна", "Статус", "Оплата", "Поездка",
+            "Код", "Клиент", "Статус", "Оплата", "Поездка",
             "Подача", "Этап", "Открытые действия", "Документы", "Создан", "Обновлён",
         )
 

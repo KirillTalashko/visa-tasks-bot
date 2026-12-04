@@ -1,9 +1,18 @@
 package com.talashko.tasks.platform.conversation
 
+import com.talashko.tasks.shared.OutgoingMessage
 import kotlin.time.Instant
 
 /** Everything a flow has collected so far: step key -> answer. */
 typealias Answers = Map<String, String>
+
+/**
+ * The reserved answer value of a "go back one step" button. A step offers it as an
+ * [AnswerButton]'s value; the router intercepts it before validation and re-renders
+ * the previous runnable step, so an outcome/close choice can be taken back and the
+ * checkpoint loop continued. Chosen to match the other `__x__` sentinels.
+ */
+const val BACK = "__back__"
 
 /**
  * Identifies one dialog. The subject is what the dialog is about ("case:42") so
@@ -52,9 +61,16 @@ data class AnswerButton(val label: String, val value: String)
  */
 class Step(
     val key: String,
-    val prompt: (Answers) -> String,
+    /**
+     * The question. `suspend` because a few steps look something up to phrase it -
+     * the /client intake's "Семья?" searches namesakes to suggest a family code.
+     * A plain (non-DB) prompt is just a lambda that never suspends.
+     */
+    val prompt: suspend (Answers) -> String,
     val validate: (String) -> Validation = { Validation.Accept(it.trim()) },
-    val keyboard: (Answers) -> List<AnswerButton> = { emptyList() },
+    /** Button ROWS offered as answers (empty = none). Rows let a long list - the
+     * intake's country picker - wrap instead of crowding one line. */
+    val keyboard: (Answers) -> List<List<AnswerButton>> = { emptyList() },
     /** Skip this step when the answers so far make it pointless. */
     val skipIf: (Answers) -> Boolean = { false },
 )
@@ -66,7 +82,17 @@ class Step(
  */
 sealed interface StartResult {
     data class Proceed(val subjectId: String, val seed: Answers = emptyMap()) : StartResult
-    data class Abort(val message: String) : StartResult
+
+    /**
+     * Do not start the dialog; show [reply] instead. Usually a short refusal, but
+     * a command-triggered flow given an inline argument (`/case Иванов`) resolves
+     * it here and aborts with the finished card - so [reply] carries a full
+     * message, buttons and all. The String overload keeps the common "just text"
+     * refusal terse.
+     */
+    data class Abort(val reply: OutgoingMessage) : StartResult {
+        constructor(text: String) : this(OutgoingMessage(text))
+    }
 }
 
 /**
@@ -81,7 +107,7 @@ class ConversationFlow(
     val id: String,
     val trigger: Trigger,
     val steps: List<Step>,
-    val onComplete: suspend (ConversationKey, Answers) -> String,
+    val onComplete: suspend (ConversationKey, Answers) -> OutgoingMessage,
     val onStart: suspend (param: String) -> StartResult = { StartResult.Proceed(subjectId = "") },
     /** One line for the generated /help, for command-triggered flows. */
     val help: String = "",

@@ -66,7 +66,9 @@ class ConversationRouter(
             "cancel" -> return text(cancel(chatId))
             "help" -> return text(helpText())
         }
-        flowByCommand[name]?.let { return startFlow(chatId, it, param = "") }
+        // A command-triggered flow receives its inline argument as the param, so
+        // `/case Иванов` resolves at once while a bare `/case` opens the dialog.
+        flowByCommand[name]?.let { return startFlow(chatId, it, param = args.joinToString(" ").trim()) }
         simpleCommands[name]?.let { command ->
             return runCatching { command.handler(CommandContext(chatId, args)) }
                 .getOrElse {
@@ -86,7 +88,7 @@ class ConversationRouter(
         return when (val load = load(chatId, subject)) {
             is Load.Ready -> advance(load.flow, load.state, message)
             Load.Stale -> text("Диалог устарел и был отменён. /help — что я умею.")
-            Load.None -> text("Не понимаю. /help — что я умею, /new — новый кейс.")
+            Load.None -> text("Не понимаю. /help — что я умею, /client — клиент и кейс.")
         }
     }
 
@@ -129,7 +131,7 @@ class ConversationRouter(
             return text("Что-то пошло не так. Записал ошибку в лог.")
         }
         when (start) {
-            is StartResult.Abort -> return text(start.message)
+            is StartResult.Abort -> return start.reply
             is StartResult.Proceed -> {
                 val key = ConversationKey(chatId, start.subjectId)
                 val now = clock.now()
@@ -141,7 +143,7 @@ class ConversationRouter(
                 val firstIndex = nextRunnableStep(flow, from = 0, answers = start.seed)
                 if (firstIndex == null) {
                     deleteDialog(chatId, key)
-                    return text(complete(flow, key, start.seed))
+                    return complete(flow, key, start.seed)
                 }
                 store.save(ConversationState(key, flow.id, firstIndex, start.seed, now, now))
                 return render(flow.steps[firstIndex], start.seed, start.subjectId)
@@ -150,6 +152,17 @@ class ConversationRouter(
     }
 
     private suspend fun advance(flow: ConversationFlow, state: ConversationState, input: String): OutgoingMessage {
+        // A "back" button is not an answer: rewind to the previous runnable step and
+        // re-render it, so the operator can take back an outcome/close choice. The
+        // kept answers are harmless - the step they return to overwrites its own.
+        if (input == BACK) {
+            val prev = previousRunnableStep(flow, before = state.stepIndex, answers = state.answers)
+                ?: return render(flow.steps[state.stepIndex], state.answers, state.key.subjectId)
+            store.save(state.copy(stepIndex = prev, updatedAt = clock.now()))
+            pointAt(state.key)
+            return render(flow.steps[prev], state.answers, state.key.subjectId)
+        }
+
         val step = flow.steps[state.stepIndex]
         return when (val result = step.validate(input)) {
             is Validation.Reject -> text(result.message) // stay on the step; nothing saved
@@ -162,19 +175,20 @@ class ConversationRouter(
                 val nextIndex = nextRunnableStep(flow, from = state.stepIndex + 1, answers = answers)
                 if (nextIndex == null) {
                     deleteDialog(state.key.chatId, state.key)
-                    return text(complete(flow, state.key, answers))
+                    return complete(flow, state.key, answers)
                 }
                 store.save(state.copy(stepIndex = nextIndex, answers = answers, updatedAt = clock.now()))
+                pointAt(state.key)
                 render(flow.steps[nextIndex], answers, state.key.subjectId)
             }
         }
     }
 
     /** Deletes state before onComplete, so a throw there does not leave the dialog stuck open. */
-    private suspend fun complete(flow: ConversationFlow, key: ConversationKey, answers: Answers): String =
+    private suspend fun complete(flow: ConversationFlow, key: ConversationKey, answers: Answers): OutgoingMessage =
         runCatching { flow.onComplete(key, answers) }.getOrElse {
             log.error(it) { "onComplete of flow '${flow.id}' failed" }
-            "Не удалось сохранить. Ничего не создано, записал ошибку в лог."
+            text("Не удалось сохранить. Ничего не создано, записал ошибку в лог.")
         }
 
     private sealed interface Load {
@@ -201,6 +215,22 @@ class ConversationRouter(
         return Load.Ready(flow, state)
     }
 
+    /**
+     * Typing follows the dialog the operator last touched: answering one by button
+     * re-points text at it, so the newest prompt on screen is always the one a typed
+     * answer reaches. Two open dialogs (the digest hands out eight buttons at once)
+     * otherwise leave a live prompt that only its own buttons can answer.
+     *
+     * Called wherever the state is saved, which also pins the pointer's lifetime to
+     * the dialog's: the cleanup expires `conversation_state` by its last step and
+     * `active_subject` by this timestamp, so a long-running dialog can no longer
+     * outlive its own routing and start answering "Не понимаю" to typed input.
+     */
+    private suspend fun pointAt(key: ConversationKey) {
+        if (key.subjectId.isEmpty()) store.clearActiveSubject(key.chatId)
+        else store.setActiveSubject(key.chatId, key.subjectId, clock.now())
+    }
+
     private suspend fun deleteDialog(chatId: Long, key: ConversationKey) {
         store.delete(key)
         // Clear the active pointer only if it named this dialog, so ending one
@@ -212,9 +242,10 @@ class ConversationRouter(
 
     // --- rendering & helpers ----------------------------------------------
 
-    private fun render(step: Step, answers: Answers, subject: String): OutgoingMessage {
-        val row = step.keyboard(answers).map { Button(it.label, "$FLOW_PREFIX$subject=${it.value}") }
-        val keyboard = if (row.isEmpty()) emptyList() else listOf(row)
+    private suspend fun render(step: Step, answers: Answers, subject: String): OutgoingMessage {
+        val keyboard = step.keyboard(answers).map { row ->
+            row.map { Button(it.label, "$FLOW_PREFIX$subject=${it.value}") }
+        }
         return OutgoingMessage(step.prompt(answers), keyboard)
     }
 
@@ -251,6 +282,16 @@ class ConversationRouter(
         while (i < flow.steps.size) {
             if (!flow.steps[i].skipIf(answers)) return i
             i++
+        }
+        return null
+    }
+
+    /** The nearest runnable step before [before], or null if there is none (at the start). */
+    private fun previousRunnableStep(flow: ConversationFlow, before: Int, answers: Answers): Int? {
+        var i = before - 1
+        while (i >= 0) {
+            if (!flow.steps[i].skipIf(answers)) return i
+            i--
         }
         return null
     }

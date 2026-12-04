@@ -25,12 +25,10 @@ fun main(): Unit = runBlocking {
     val zone = TimeZone.of(System.getenv("TZ_DISPLAY") ?: "America/Sao_Paulo")
 
     val database = Database.open(dbPath)
-    try {
+    database.use { database ->
         val cases = SqliteCaseRepository(database, Clock.System)
         val sheet = GoogleSheets(keyFile, sheetId)
         val n = ExportCases(cases, sheet, zone).invoke()
         println("EXPORT_OK: wrote $n case row(s) to sheet $sheetId")
-    } finally {
-        database.close()
     }
 }

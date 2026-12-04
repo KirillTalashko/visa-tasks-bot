@@ -12,7 +12,12 @@ import com.talashko.tasks.feature.case.model.Case
 import com.talashko.tasks.feature.case.model.CaseDraft
 import com.talashko.tasks.feature.case.model.CaseId
 import com.talashko.tasks.feature.case.port.CaseRepository
+import com.talashko.tasks.platform.Command
 import com.talashko.tasks.platform.CommandContext
+import com.talashko.tasks.platform.FeatureModule
+import com.talashko.tasks.platform.conversation.ConversationFlow
+import com.talashko.tasks.platform.conversation.ConversationRouter
+import com.talashko.tasks.platform.conversation.adapter.SqliteConversationStore
 import com.talashko.tasks.shared.OutgoingMessage
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.TimeZone
@@ -40,6 +45,15 @@ class CaseCommandsTest {
     private val cases: CaseRepository = SqliteCaseRepository(fixture.database, clock)
     private val dates = RussianDate(clock, zone)
     private val commands = CaseCommands(cases, dates, CaseView(dates), clock)
+
+    // /case is a find-flow now, so it is driven through the router; the plain
+    // navigation commands are still invoked directly.
+    private val store = SqliteConversationStore(fixture.database)
+    private val module = object : FeatureModule {
+        override val commands: List<Command> = this@CaseCommandsTest.commands.commands()
+        override val flows: List<ConversationFlow> = listOf(this@CaseCommandsTest.commands.findFlow())
+    }
+    private val router = ConversationRouter(listOf(module), store, clock)
 
     private val chat = 42L
 
@@ -126,6 +140,27 @@ class CaseCommandsTest {
     }
 
     @Test
+    fun `today shows a payment reminder with the got and snooze buttons`(): Unit = runBlocking {
+        val caseId = cases.create(
+            CaseDraft(
+                clientName = "Иван Петров",
+                country = "UK",
+                initialActions = listOf(ActionDraft("уточнить оплату", TEST_NOW, isPayment = true)),
+            ),
+        ).id
+        val actionId = actionOf(caseId)
+
+        val reply = run("today")
+        assertContains(reply.text, "уточнить оплату")
+        // A payment reminder gets 💰 Получил / ⏰ Отложить, not the usual ✅/⏰.
+        assertEquals(
+            listOf("pay:got:${actionId.value}", "pay:snooze:${actionId.value}"),
+            reply.keyboard.single().map { it.callbackData },
+        )
+        assertEquals("💰 Получил", reply.keyboard.single().first().label)
+    }
+
+    @Test
     fun `today is empty when nothing is due`(): Unit = runBlocking {
         newCase("Анна Позже", "Литва", TEST_NOW + 3.days)
 
@@ -192,10 +227,32 @@ class CaseCommandsTest {
         newCase("Иван Петров", "США", TEST_NOW + 1.days)
         newCase("Анна Петрова", "Германия", TEST_NOW + 1.days)
 
-        val reply = run("case", "Иван")
+        val reply = router.onCommand(chat, "case", listOf("Иван"))
         assertContains(reply.text, "📁 Иван Петров (США)")
         assertContains(reply.text, "заполнить лк") // the card lists its open action
         assertFalse(reply.text.contains("Анна Петрова"))
+
+        // /case answers with the BUTTONED card: one [✏️][🕒] edit row for the open
+        // action, same as case:open - reverting to the bare text must fail here.
+        val row = reply.keyboard.single()
+        assertTrue(row[0].callbackData.startsWith("act:text:"), "the edit-text button is on the card")
+        assertTrue(row[1].callbackData.startsWith("act:time:"), "the edit-time button is on the card")
+    }
+
+    @Test
+    fun `case finds by code, hyphen and case optional`(): Unit = runBlocking {
+        cases.create(
+            CaseDraft(
+                clientName = "Иван Петров",
+                country = "UK",
+                code = "UK-0001",
+                initialActions = listOf(ActionDraft("заполнить лк", TEST_NOW + 1.days)),
+            ),
+        )
+
+        // "uk0001" (no hyphen, lowercase) must still find "UK-0001".
+        val reply = router.onCommand(chat, "case", listOf("uk0001"))
+        assertContains(reply.text, "📁 Иван Петров (UK)")
     }
 
     @Test
@@ -203,7 +260,7 @@ class CaseCommandsTest {
         val ivan = newCase("Иван Петров", "США", TEST_NOW + 1.days)
         val anna = newCase("Анна Петрова", "Германия", TEST_NOW + 1.days)
 
-        val reply = run("case", "Петров")
+        val reply = router.onCommand(chat, "case", listOf("Петров"))
         assertContains(reply.text, "Нашёл несколько")
         assertEquals(2, reply.keyboard.size)
         val targets = reply.keyboard.map { it.single().callbackData }.toSet()
@@ -214,23 +271,29 @@ class CaseCommandsTest {
     fun `case with no match says so`(): Unit = runBlocking {
         newCase("Иван Петров", "США", TEST_NOW + 1.days)
 
-        val reply = run("case", "Хренов")
+        val reply = router.onCommand(chat, "case", listOf("Хренов"))
         assertContains(reply.text, "Никого не нашёл")
         assertTrue(reply.keyboard.isEmpty())
     }
 
     @Test
-    fun `case with no surname asks for one`(): Unit = runBlocking {
-        val reply = run("case")
-        assertContains(reply.text, "Кого ищем?")
-        assertTrue(reply.keyboard.isEmpty())
+    fun `bare case asks for a surname and then searches the typed reply`(): Unit = runBlocking {
+        newCase("Иван Петров", "США", TEST_NOW + 1.days)
+
+        val prompt = router.onCommand(chat, "case", emptyList())
+        assertContains(prompt.text, "Кого ищем?")
+        assertTrue(prompt.keyboard.isEmpty())
+
+        // The typed surname reaches the search - it does NOT leak into another dialog.
+        val card = router.onText(chat, "Иван")
+        assertContains(card.text, "📁 Иван Петров (США)")
     }
 
     @Test
     fun `case caps a broad match and asks to narrow`(): Unit = runBlocking {
         repeat(11) { newCase("Клиент Номер$it", "США", TEST_NOW + 1.days) }
 
-        val reply = run("case", "Клиент")
+        val reply = router.onCommand(chat, "case", listOf("Клиент"))
         assertEquals(10, reply.keyboard.size, "the pick-list is capped so the keyboard stays sane")
         assertContains(reply.text, "первые 10 из 11")
     }
