@@ -9,6 +9,26 @@
 
 ---
 
+## Как это выглядит
+
+Один кейс от анкеты до закрытия. Это иллюстрации, а не снимки Telegram: тексты и
+кнопки — настоящие ответы бота на выдуманном клиенте, синим выделена нажатая кнопка.
+
+<table>
+  <tr>
+    <td align="center" valign="top"><img src="docs/screenshots/01-client.png" width="250" alt="Анкета клиента и его карточка"><br><sub>1. Завели клиента — сразу его карточка</sub></td>
+    <td align="center" valign="top"><img src="docs/screenshots/02-case.png" width="250" alt="Создание кейса под клиентом"><br><sub>2. Кейс под клиентом и первое действие</sub></td>
+    <td align="center" valign="top"><img src="docs/screenshots/03-digest.png" width="250" alt="Утренний дайджест и цикл действий"><br><sub>3. Утренний дайджест: «Готово» → что дальше</sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><img src="docs/screenshots/04-payment.png" width="250" alt="Отметка оплаты и карточка кейса"><br><sub>4. Оплата и карточка кейса</sub></td>
+    <td align="center" valign="top"><img src="docs/screenshots/05-docs.png" width="250" alt="Чек-лист документов"><br><sub>5. Чек-лист документов</sub></td>
+    <td align="center" valign="top"><img src="docs/screenshots/06-close.png" width="250" alt="Закрытие кейса и история клиента"><br><sub>6. Закрытие кейса и история клиента</sub></td>
+  </tr>
+</table>
+
+---
+
 ## Быстрый старт: клиент → кейс → работа
 
 1. **Заведи клиента** — `/client`, кнопка **➕ Завести клиента**, ответь на анкету
