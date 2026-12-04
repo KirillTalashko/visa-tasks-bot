@@ -103,4 +103,43 @@
   `TZ_DISPLAY`, `GOOGLE_SHEET_ID`, `GOOGLE_CREDENTIALS_FILE`). Токен и ключ — только в
   окружении/на диске, никогда в коде.
 
-Раннер сборки и деплой описаны отдельно (ветка `deploy`).
+---
+
+## Сборка, запуск, деплой
+
+```bash
+./gradlew.bat test          # тесты
+./gradlew.bat shadowJar     # собрать build/libs/tasks-bot-all.jar
+
+BOT_TOKEN=... OWNER_CHAT_ID=... java -jar build/libs/tasks-bot-all.jar
+```
+
+> Один токен бота — один работающий процесс. Второй экземпляр на том же токене
+> ломает оба (ошибка 409).
+
+**Деплой.** Бот работает как systemd-сервис на небольшом VPS. Сервер ничего не
+собирает: `deploy.sh` собирает jar локально, загружает его и перезапускает сервис.
+
+```bash
+./deploy.sh                 # тесты, сборка, загрузка, перезапуск
+./deploy.sh --skip-tests    # без тестов
+```
+
+Адрес сервера в репозитории не хранится: положи рядом со скриптом файл `deploy.env`
+(он в `.gitignore`) со строкой `DEPLOY_SERVER=user@host` или задай переменную
+окружения `DEPLOY_SERVER`.
+
+На сервере jar лежит в `/opt/tasksbot/`, работает под отдельным пользователем
+`tasksbot` (`tasksbot.service`), конфигурацию читает из `/opt/tasksbot/env`
+(права 600). Управление: `systemctl status|restart tasksbot`, логи —
+`journalctl -u tasksbot -f`.
+
+**Служебные команды** (читают то же окружение, что и бот):
+
+```bash
+# разовая выгрузка в Google Sheets (только чтение, можно при работающем боте)
+java -cp build/libs/tasks-bot-all.jar com.talashko.tasks.tools.ExportOnceKt
+
+# стереть ВСЕ данные (сначала останови бота; нужен аргумент wipe)
+java -cp build/libs/tasks-bot-all.jar com.talashko.tasks.tools.ResetDbKt wipe
+```
